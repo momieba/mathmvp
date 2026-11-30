@@ -420,6 +420,15 @@ describe('generateExercises – blackboard steps (math / op / note)', () => {
     expect(Object.keys(steps(1)[2]!)).toEqual(['math'])
   })
 
+  it('renders numbers in `math`/`op` in TeX format (decimal comma as {,})', () => {
+    const decimal = structuredClone(template)
+    decimal.levels[0]!.params = { m: { values: [2] }, x: { values: [2.5] } }
+    decimal.levels[0]!.count = 1
+    const [exercise] = generateExercises(decimal)
+    expect(exercise!.solution.steps[1]).toMatchObject({ math: '2x - 5 = 0', op: '+ 5' })
+    expect(exercise!.solution.steps.at(-1)).toEqual({ math: 'x = 2{,}5' })
+  })
+
   it('is deterministic and unaffected by switching to the structured format', () => {
     expect(generateExercises(template, { seed: 7 })).toEqual(
       generateExercises(template, { seed: 7 }),

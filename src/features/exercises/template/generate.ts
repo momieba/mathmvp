@@ -216,12 +216,14 @@ export function generateExercises(input: unknown, options: GenerateOptions = {})
 
 /** Renders every text field of a step; optional fields stay absent (no empty strings). */
 function renderStep(step: TemplateStep, render: (t: string) => string) {
+  // `math`/`op` are pure LaTeX without `$`: render them in math mode so numbers get `{,}`.
+  const renderTex = (t: string) => render(`$${t}$`).slice(1, -1)
   if (typeof step === 'string') return { text: render(step) }
   if ('text' in step) return { text: render(step.text) }
   if ('math' in step) {
     return {
-      math: render(step.math),
-      ...(step.op !== undefined && { op: render(step.op) }),
+      math: renderTex(step.math),
+      ...(step.op !== undefined && { op: renderTex(step.op) }),
       ...(step.note !== undefined && { note: render(step.note) }),
     }
   }
