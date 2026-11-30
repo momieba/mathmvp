@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Difficulty, ExerciseType, LearningStage } from '@/features/content/enums'
-import type { Diagram } from '@/features/exercises/schema'
+import type { Diagram, SolutionStep } from '@/features/exercises/schema'
 import { supabase } from '@/lib/supabase'
 import { HANDWRITING_ENABLED } from './config'
 import type { SubtopicRef, VideoRef } from './recommendations'
@@ -45,7 +45,7 @@ export type SubmitResult = {
     options?: string[]
     correct?: number[]
   }
-  solution: { steps: { text: string; diagram?: Diagram }[]; result: string }
+  solution: { steps: SolutionStep[]; result: string }
 }
 
 const keys = {

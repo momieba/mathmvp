@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react'
-import { HandwritingNotes, type Graded } from './Feedback'
+import { HandwritingNotes, Solution, type Graded, type Result } from './Feedback'
 import { marksOf } from './feedbackText'
 
 const base: Graded = {
@@ -107,5 +107,40 @@ describe('marksOf', () => {
       { box, label: 1, kind: 'correct' },
       { box, label: 2, kind: 'wrong' },
     ])
+  })
+})
+
+describe('Solution', () => {
+  const solution = (steps: Result['solution']['steps']) => ({ steps, result: '$x = 3$' })
+
+  it('keeps free-text steps as a numbered list', () => {
+    const { container } = render(
+      <Solution result={{ solution: solution([{ text: 'Rechne $1+1$' }]) }} />,
+    )
+    expect(container.querySelector('ol > li > span.casual')?.textContent).toBe('1')
+    expect(container.querySelector('.katex')).not.toBeNull()
+  })
+
+  it('shows blackboard lines in reading order: equation, operation, note', () => {
+    const { container } = render(
+      <Solution
+        result={{
+          solution: solution([
+            { note: 'Du setzt $f(x) = 0$.' },
+            { math: '3x - 9 = 0', op: '+9', note: 'Du addierst 9.' },
+            { math: 'x = 3' },
+          ]),
+        }}
+      />,
+    )
+    const items = container.querySelectorAll('ol > li')
+    expect(items).toHaveLength(3)
+    expect(items[0]!.textContent).toContain('Du setzt')
+    const line = items[1]!
+    const text = line.textContent ?? ''
+    expect(text.indexOf('Umformung')).toBeLessThan(text.indexOf('Du addierst 9.'))
+    // split at "=": left part and "= 0" are separate cells
+    expect(line.querySelectorAll('.katex')).toHaveLength(3)
+    expect(screen.getByText('Ergebnis:')).toBeInTheDocument()
   })
 })

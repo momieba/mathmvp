@@ -2,11 +2,14 @@ import { LightbulbIcon } from 'lucide-react'
 import { useId } from 'react'
 import { asMath } from '@/components/math/asMath'
 import { DiagramView } from '@/components/math/DiagramView'
+import { Formula } from '@/components/math/Formula'
 import { RichText } from '@/components/math/RichText'
+import { isBoardStep, type SolutionStep } from '@/features/exercises/schema'
 import { GridPaper } from '@/components/paper/GridPaper'
 import { MarginNote } from '@/components/paper/MarginNote'
 import type { HandwritingResult, SubmitResult } from './api'
 import { correctAnswerText } from './feedbackText'
+import { splitAtEquals } from './splitEquation'
 
 export type Graded = Extract<HandwritingResult, { status: 'graded' }>
 export type Result = Pick<SubmitResult, 'correct' | 'answer' | 'solution'>
@@ -164,26 +167,99 @@ export function HandwritingNotes({
   )
 }
 
+const noteClass = 'casual text-primary text-ui leading-snug'
+
+/**
+ * Model solution as written on a blackboard: equations below each other (aligned at the first
+ * `=`), the operation behind a vertical bar, a handwritten note beside the line (below it on small
+ * screens). DOM order = reading order: equation, operation, note.
+ */
+function BoardSteps({ steps }: { steps: SolutionStep[] }) {
+  return (
+    <ol className="mt-3 grid grid-cols-[auto_auto_minmax(0,1fr)] gap-x-3 gap-y-2 overflow-x-auto pb-1 md:grid-cols-[auto_auto_auto_minmax(14rem,1fr)] md:gap-x-4">
+      {steps.map((step, i) => {
+        const diagram = step.diagram && <DiagramView diagram={step.diagram} />
+        if ('text' in step) {
+          return (
+            <li key={i} className="col-span-full min-w-0">
+              <RichText text={step.text} />
+              {diagram}
+            </li>
+          )
+        }
+        if (!('math' in step)) {
+          return (
+            <li key={i} className="col-span-full min-w-0">
+              <p className={noteClass}>
+                <RichText text={step.note} />
+              </p>
+              {diagram}
+            </li>
+          )
+        }
+        const parts = splitAtEquals(step.math)
+        return (
+          <li key={i} className="col-span-full grid grid-cols-subgrid items-baseline">
+            {parts ? (
+              <>
+                <span className="col-start-1 text-right">
+                  <Formula tex={parts[0]} />
+                </span>
+                <span className="col-start-2">
+                  <Formula tex={parts[1]} />
+                </span>
+              </>
+            ) : (
+              <span className="col-span-2 col-start-1">
+                <Formula tex={step.math} />
+              </span>
+            )}
+            {step.op && (
+              <span className="text-muted-foreground col-start-3 border-l-2 pl-3">
+                <span className="sr-only">Umformung: </span>
+                <Formula tex={step.op} />
+              </span>
+            )}
+            {step.note && (
+              <p className={`${noteClass} col-span-3 col-start-1 md:col-span-1 md:col-start-4`}>
+                <RichText text={step.note} />
+              </p>
+            )}
+            {diagram && <div className="col-span-full min-w-0">{diagram}</div>}
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
 export function Solution({ result }: { result: Pick<Result, 'solution'> }) {
   const headingId = useId()
+  const { steps } = result.solution
   return (
     <GridPaper as="section" aria-labelledby={headingId} contentClassName="py-4">
       <h2 id={headingId} className="text-h3">
         Musterlösung
       </h2>
-      <ol className="mt-3 space-y-4">
-        {result.solution.steps.map((step, i) => (
-          <li key={i} className="flex gap-3">
-            <span aria-hidden="true" className="casual text-primary w-6 shrink-0 text-lg">
-              {i + 1}
-            </span>
-            <div className="min-w-0">
-              <RichText text={step.text} />
-              {step.diagram && <DiagramView diagram={step.diagram} />}
-            </div>
-          </li>
-        ))}
-      </ol>
+      {steps.some(isBoardStep) ? (
+        <BoardSteps steps={steps} />
+      ) : (
+        <ol className="mt-3 space-y-4">
+          {steps.map((step, i) =>
+            'text' in step ? (
+              <li key={i} className="flex gap-3">
+                <span aria-hidden="true" className="casual text-primary w-6 shrink-0 text-lg">
+                  {i + 1}
+                </span>
+                <div className="min-w-0">
+                  <RichText text={step.text} />
+                  {step.diagram && <DiagramView diagram={step.diagram} />}
+                </div>
+              </li>
+            ) : null,
+          )}
+        </ol>
+      )}
       <p className="mt-4 border-t-2 pt-3">
         <span className="font-semibold">Ergebnis: </span>
         <mark className="bg-marker text-marker-foreground rounded-[2px] px-1">

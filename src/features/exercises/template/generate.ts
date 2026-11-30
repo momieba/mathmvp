@@ -12,7 +12,12 @@ import {
   texSignedTimes,
   texTimes,
 } from './format'
-import { exerciseTemplateSchema, type ExerciseTemplate, type TemplateLevel } from './schema'
+import {
+  exerciseTemplateSchema,
+  type ExerciseTemplate,
+  type TemplateLevel,
+  type TemplateStep,
+} from './schema'
 
 // Restricted mathjs instance: templates may compute, but not redefine the parser or units.
 const math = create(all!, { number: 'number', matrix: 'Array' })
@@ -187,9 +192,8 @@ export function generateExercises(input: unknown, options: GenerateOptions = {})
         hints: level.hints?.map(render),
         solution: {
           steps: level.solution.steps
-            .filter((s) => typeof s === 'string' || evaluateWhen(s.when, evaluate))
-            .map((s) => render(typeof s === 'string' ? s : s.text))
-            .map((text) => ({ text })),
+            .filter((s) => typeof s === 'string' || !s.when || evaluateWhen(s.when, evaluate))
+            .map((s) => renderStep(s, render)),
           result: render(level.solution.result),
         },
         inspiration: `Generiert aus Vorlage "${template.id}", Stufe "${level.id}", Seed ${seed}. Eigene Formulierung und Zahlen.`,
@@ -208,6 +212,20 @@ export function generateExercises(input: unknown, options: GenerateOptions = {})
 
   // Final validation against the regular draft schema (same as hand-written exercises).
   return exerciseDraftFileSchema.parse({ exercises }).exercises
+}
+
+/** Renders every text field of a step; optional fields stay absent (no empty strings). */
+function renderStep(step: TemplateStep, render: (t: string) => string) {
+  if (typeof step === 'string') return { text: render(step) }
+  if ('text' in step) return { text: render(step.text) }
+  if ('math' in step) {
+    return {
+      math: render(step.math),
+      ...(step.op !== undefined && { op: render(step.op) }),
+      ...(step.note !== undefined && { note: render(step.note) }),
+    }
+  }
+  return { note: render(step.note) }
 }
 
 function evaluateWhen(when: string, evaluate: (e: string) => unknown): boolean {

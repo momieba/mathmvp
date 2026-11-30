@@ -65,9 +65,22 @@ export const templateContextSchema = z.object({
 
 /**
  * Solution step: plain text template, or `{ text, when }` – the step only appears if the mathjs
- * expression `when` is true for the sample (e.g. "k != 1" for "Durch k teilen").
+ * expression `when` is true for the sample (e.g. "k != 1" for "Durch k teilen"). Alternatively the
+ * structured forms `{ math, op?, note?, when? }` and `{ note, when? }`.
  */
-export const templateStepSchema = z.union([text, z.object({ text, when: expr })])
+export const templateStepSchema = z.union([
+  text,
+  z.strictObject({ text, when: expr }),
+  /** Blackboard line (see solutionStepSchema); all fields are text templates, `when` is optional. */
+  z.strictObject({
+    math: text,
+    op: text.optional(),
+    note: text.optional(),
+    when: expr.optional(),
+  }),
+  z.strictObject({ note: text, when: expr.optional() }),
+])
+export type TemplateStep = z.infer<typeof templateStepSchema>
 
 export const templateLevelSchema = z.object({
   id: slugSchema,

@@ -63,3 +63,32 @@ describe('exerciseDraftFileSchema', () => {
     expect(exerciseDraftFileSchema.safeParse({ exercises: [ex, ex] }).success).toBe(false)
   })
 })
+
+describe('solution steps', () => {
+  const withSteps = (steps: unknown[]) =>
+    exerciseSchema.safeParse({
+      ...base,
+      type: 'numeric',
+      answer: { value: 5 },
+      solution: { steps, result: '$x = 5$' },
+    })
+
+  it('accepts free-text, blackboard and note-only steps in one list', () => {
+    expect(
+      withSteps([
+        { note: 'Gesucht ist die Nullstelle.' },
+        { math: '3x - 9 = 0', op: '+9', note: 'Du addierst 9.' },
+        { math: 'x = 3' },
+        { text: 'Probe: $3 \\cdot 3 - 9 = 0$' },
+      ]).success,
+    ).toBe(true)
+  })
+
+  it('rejects empty fields, unknown fields and steps without math/note/text', () => {
+    expect(withSteps([{ math: '' }]).success).toBe(false)
+    expect(withSteps([{ math: 'x = 1', op: '' }]).success).toBe(false)
+    expect(withSteps([{ math: 'x = 1', operator: '+1' }]).success).toBe(false)
+    expect(withSteps([{ op: '+1' }]).success).toBe(false)
+    expect(withSteps([{ note: 'a'.repeat(601) }]).success).toBe(false)
+  })
+})

@@ -91,8 +91,33 @@ const answerSchemas = {
   // `satisfies` + excess-property check: exactly one answer schema per exercise type.
 } as const satisfies Record<ExerciseType, z.ZodType>
 
+/**
+ * Solution step, three shapes (all strict, so typos in field names are caught):
+ * - `{ text }`: free text (legacy and still valid) – shown as a numbered step.
+ * - `{ math, op?, note? }`: one line on the "blackboard": equation (LaTeX without `$`), the
+ *   operation behind the vertical bar (`"+9"`, `":3"`, `"\\cdot 2"`) and a handwritten note.
+ * - `{ note }`: note only, e.g. the introduction above the calculation.
+ * `note` is Markdown with `$…$`. See docs/specs/2026-11-26-loesungsschema.md.
+ */
+const textStepSchema = z.strictObject({ text: richText, diagram: diagramSchema.optional() })
+const mathStepSchema = z.strictObject({
+  math: z.string().min(1).max(500),
+  op: z.string().min(1).max(80).optional(),
+  note: z.string().min(1).max(600).optional(),
+  diagram: diagramSchema.optional(),
+})
+const noteStepSchema = z.strictObject({
+  note: z.string().min(1).max(600),
+  diagram: diagramSchema.optional(),
+})
+export const solutionStepSchema = z.union([textStepSchema, mathStepSchema, noteStepSchema])
+export type SolutionStep = z.infer<typeof solutionStepSchema>
+
+/** Structured steps (blackboard layout) as opposed to free-text steps. */
+export const isBoardStep = (step: SolutionStep): boolean => !('text' in step)
+
 const solutionSchema = z.object({
-  steps: z.array(z.object({ text: richText, diagram: diagramSchema.optional() })).min(1),
+  steps: z.array(solutionStepSchema).min(1),
   /** Short final result as shown to the student. */
   result: richText,
 })

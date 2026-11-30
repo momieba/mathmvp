@@ -80,7 +80,7 @@ describe('generateExercises – pilot template (Pythagoras, Hypotenuse)', () => 
     for (const e of exercises) {
       const texts = [
         e.prompt,
-        ...e.solution.steps.map((s) => s.text),
+        ...e.solution.steps.map((s) => ('text' in s ? s.text : '')),
         e.solution.result,
         ...(e.hints ?? []),
       ]
@@ -165,7 +165,7 @@ describe('generateExercises – handwritten example (LGS, Lösungspaar)', () => 
 
   it('follows the R8/R5 step scheme without "1 \\cdot" or "+ -"', () => {
     for (const e of exercises) {
-      const steps = e.solution.steps.map((s) => s.text)
+      const steps = e.solution.steps.map((s) => ('text' in s ? s.text : ''))
       expect(steps[0]).toBe('Ziel: Vor $y$ sollen Gegenzahlen stehen.')
       expect(steps.some((s) => /^I′? [+] II: /.test(s))).toBe(true)
       expect(steps.at(-2)).toMatch(/^\$x = -?\d+\$ in I einsetzen: .*, also \$y = -?\d+\$$/)
@@ -199,7 +199,7 @@ describe('generateExercises – handwritten example (LGS, Lösungspaar)', () => 
     for (const e of exercises) {
       const texts = [
         e.prompt,
-        ...e.solution.steps.map((s) => s.text),
+        ...e.solution.steps.map((s) => ('text' in s ? s.text : '')),
         e.solution.result,
         ...(e.hints ?? []),
         ...(e.type === 'handwritten' ? e.answer.rubric : []),
@@ -340,7 +340,9 @@ describe('generateExercises – placeholder helpers and optional steps', () => {
   it('drops steps whose condition is false, keeps order and keys', () => {
     const list = generateExercises(template)
     expect(list.map((e) => e.key)).toEqual(['opt-001', 'opt-002', 'opt-003', 'opt-004'])
-    const byK = Object.fromEntries(list.map((e) => [e.prompt, e.solution.steps.map((s) => s.text)]))
+    const byK = Object.fromEntries(
+      list.map((e) => [e.prompt, e.solution.steps.map((s) => ('text' in s ? s.text : ''))]),
+    )
     expect(byK['$x = 4$']).toEqual(['Ansatz: $x = 4$', '$4 + x$', 'Probe: $4 = 4$'])
     expect(byK['$-x = -4$']).toEqual([
       'Ansatz: $-x = -4$',
@@ -363,5 +365,72 @@ describe('generateExercises – placeholder helpers and optional steps', () => {
     const bad = structuredClone(template) as typeof template
     bad.levels[0]!.solution.steps = [{ text: 'x', when: 'k' }]
     expect(() => generateExercises(bad)).toThrow(/true\/false/)
+  })
+})
+
+describe('generateExercises – blackboard steps (math / op / note)', () => {
+  const template = {
+    id: 'nullstelle',
+    subtopic: 'nullstelle',
+    placements: [{ state: 'NW', schoolType: 'gymnasium', grade: 8 }],
+    checks: ['m * x + b == 0'],
+    levels: [
+      {
+        id: 'l1',
+        difficulty: 'leicht',
+        count: 4,
+        params: { m: { values: [1, 2, 3, 4] }, x: { values: [3] } },
+        derived: { b: '-m * x' },
+        uniqueBy: 'm',
+        contexts: [
+          { id: 'c', prompt: 'Berechne die Nullstelle von $f(x) = {{coef(m)}}x {{signed(b)}}$.' },
+        ],
+        answer: { type: 'numeric', value: 'x' },
+        solution: {
+          steps: [
+            { note: 'Gesucht ist die Nullstelle, also setzt du $f(x) = 0$.' },
+            { math: '{{coef(m)}}x {{signed(b)}} = 0', op: '+ {{-b}}', note: 'Du addierst {{-b}}.' },
+            {
+              math: '{{m}}x = {{-b}}',
+              op: ': {{m}}',
+              note: 'Du teilst durch {{m}}.',
+              when: 'm != 1',
+            },
+            { math: 'x = {{x}}' },
+          ],
+          result: '$x = {{x}}$',
+        },
+      },
+    ],
+  }
+
+  it('renders placeholders in every field, keeps optional fields absent and honours `when`', () => {
+    const list = generateExercises(template)
+    const steps = (m: number) =>
+      list.find((e) =>
+        (e.solution.steps[1] as { math: string }).math.startsWith(m === 1 ? 'x' : `${m}x`),
+      )!.solution.steps
+    expect(steps(2)).toEqual([
+      { note: 'Gesucht ist die Nullstelle, also setzt du $f(x) = 0$.' },
+      { math: '2x - 6 = 0', op: '+ 6', note: 'Du addierst 6.' },
+      { math: '2x = 6', op: ': 2', note: 'Du teilst durch 2.' },
+      { math: 'x = 3' },
+    ])
+    expect(steps(1)).toHaveLength(3) // division step dropped for m = 1
+    expect(Object.keys(steps(1)[2]!)).toEqual(['math'])
+  })
+
+  it('is deterministic and unaffected by switching to the structured format', () => {
+    expect(generateExercises(template, { seed: 7 })).toEqual(
+      generateExercises(template, { seed: 7 }),
+    )
+  })
+
+  it('rejects unknown fields in a step (typos)', () => {
+    const bad = structuredClone(template) as unknown as {
+      levels: { solution: { steps: unknown[] } }[]
+    }
+    bad.levels[0]!.solution.steps = [{ math: 'x = 1', operator: '+1' }]
+    expect(() => generateExercises(bad)).toThrow()
   })
 })
