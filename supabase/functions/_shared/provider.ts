@@ -1,6 +1,7 @@
 // Provider abstraction for the handwriting grading: `gradeWithModel` hides which AI service is used.
-// Adapter selection via secret GRADING_PROVIDER (default `gemini-developer`). A second adapter
-// (target provider before go-live, see docs/TODO.md) only has to implement `ProviderAdapter`.
+// Adapter selection via secret GRADING_PROVIDER (default `gemini-developer`, alternative
+// `anthropic` = Claude API, target provider before go-live, see docs/TODO.md). An adapter only has
+// to implement `ProviderAdapter`.
 // The image is only forwarded in the request – it is never stored or logged here.
 import {
   FEEDBACK_SCHEMA,
@@ -22,12 +23,17 @@ export type AdapterConfig = {
   model: string
   signal: AbortSignal
   fetchImpl: typeof fetch
+  /** Claude SDK (injected by the Edge Function, mocked in tests). Only used by `anthropic`. */
+  anthropicSdk?: AnthropicSdk
+  /** Refusal fallbacks of the Claude API (default true, see `anthropic`). */
+  anthropicFallbacks?: boolean
 }
 
 /** Returns the raw (parsed JSON) model answer. Throws ProviderError. */
 export type ProviderAdapter = (req: ModelRequest, cfg: AdapterConfig) => Promise<unknown>
 
-export type ProviderErrorKind = 'unavailable' | 'rate_limited' | 'invalid_response' | 'timeout'
+export type ProviderErrorKind =
+  'unavailable' | 'rate_limited' | 'invalid_response' | 'timeout' | 'refused'
 
 export class ProviderError extends Error {
   kind: ProviderErrorKind
@@ -95,8 +101,140 @@ export const geminiDeveloper: ProviderAdapter = async (req, cfg) => {
   }
 }
 
+// --- Adapter: Claude API (Anthropic) -----------------------------------------------------------
+// Uses the official SDK `@anthropic-ai/sdk`. It cannot be imported here (Deno `npm:` specifier,
+// not resolvable by tsc/Vitest), so the Edge Function injects it (`AnthropicSdk`); the types below
+// only describe the small part we use.
+
+type ErrorClass = abstract new (...args: never[]) => Error
+
+type AnthropicMessageLike = {
+  stop_reason: string | null
+  stop_details?: { category?: string | null } | null
+  content: { type: string; text?: string }[]
+}
+
+type AnthropicCreate = (
+  params: Record<string, unknown>,
+  options?: { signal?: AbortSignal },
+) => Promise<AnthropicMessageLike>
+
+export type AnthropicClientLike = {
+  messages: { create: AnthropicCreate }
+  beta: { messages: { create: AnthropicCreate } }
+}
+
+export type AnthropicSdk = {
+  createClient(options: { apiKey: string; maxRetries: number }): AnthropicClientLike
+  errors: {
+    APIError: ErrorClass
+    APIUserAbortError: ErrorClass
+    APIConnectionTimeoutError: ErrorClass
+    RateLimitError: ErrorClass
+  }
+}
+
+export const ANTHROPIC_MAX_TOKENS = 16_000 // thinking + JSON answer share this limit
+export const ANTHROPIC_EFFORT = 'medium' // default of Opus 5.5; enough for step-wise grading, keeps latency in check
+const ANTHROPIC_MAX_RETRIES = 1 // SDK retries (429/5xx); the whole call stays under the function timeout
+
+/** Short note for the Claude system prompt (conditions for services used by minors). */
+export const ANTHROPIC_SAFETY_NOTE = [
+  'Hinweis zum Einsatz: Die Nutzerinnen und Nutzer sind Schülerinnen und Schüler, teils minderjährig.',
+  'Deine Antwort enthält ausschließlich die Bewertung im vorgegebenen JSON-Schema – kein freier Chat, keine Rückfragen, keine Ratschläge außerhalb der Mathe-Bewertung.',
+  'Gib keine personenbezogenen Daten wieder (Namen, Gesichter, Adressen, Kontaktdaten o. Ä.), auch wenn sie auf dem Bild zu sehen sind.',
+].join('\n')
+
+/** Structured outputs need `additionalProperties: false` on every object; descriptions stay. */
+export const toAnthropicSchema = (node: unknown): unknown => {
+  if (Array.isArray(node)) return node.map(toAnthropicSchema)
+  if (typeof node !== 'object' || node === null) return node
+  const copy: Record<string, unknown> = Object.fromEntries(
+    Object.entries(node).map(([k, v]) => [k, toAnthropicSchema(v)]),
+  )
+  if (copy.type === 'object') copy.additionalProperties = false
+  return copy
+}
+
+export const anthropic: ProviderAdapter = async (req, cfg) => {
+  const sdk = cfg.anthropicSdk
+  if (!sdk) throw new ProviderError('unavailable', 'anthropic sdk missing')
+  const client = sdk.createClient({ apiKey: cfg.apiKey, maxRetries: ANTHROPIC_MAX_RETRIES })
+
+  // No `thinking` (always adaptive on Opus 5.5; `disabled`/`budget_tokens` would be a 400), no
+  // prefill, no sampling parameters.
+  const params: Record<string, unknown> = {
+    model: cfg.model,
+    max_tokens: ANTHROPIC_MAX_TOKENS,
+    system: `${req.system}\n\n${ANTHROPIC_SAFETY_NOTE}`,
+    messages: [
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'image',
+            source: { type: 'base64', media_type: req.image.mime, data: req.image.base64 },
+          },
+          { type: 'text', text: req.user },
+        ],
+      },
+    ],
+    output_config: {
+      effort: ANTHROPIC_EFFORT,
+      format: { type: 'json_schema', schema: toAnthropicSchema(req.schema) },
+    },
+  }
+  const useFallbacks = cfg.anthropicFallbacks !== false
+  if (useFallbacks) {
+    // A safety classifier may decline; the API then re-runs the request on its default fallback.
+    params.betas = ['server-side-fallback-2026-07-01']
+    params.fallbacks = 'default'
+  }
+
+  let message: AnthropicMessageLike
+  try {
+    const target = useFallbacks ? client.beta.messages : client.messages
+    message = await target.create(params, { signal: cfg.signal })
+  } catch (e) {
+    const { errors } = sdk
+    // Only the status goes to the log, never SDK messages (they can contain request/response parts).
+    if (e instanceof errors.APIUserAbortError || e instanceof errors.APIConnectionTimeoutError) {
+      throw new ProviderError('timeout', 'model timeout')
+    }
+    const status = (e as { status?: number }).status
+    if (e instanceof errors.RateLimitError || status === 429 || status === 529) {
+      throw new ProviderError('rate_limited', 'provider rate limit', status ?? 429)
+    }
+    if (e instanceof errors.APIError) {
+      throw new ProviderError('unavailable', `provider status ${status ?? 'none'}`, status)
+    }
+    throw e
+  }
+
+  if (message.stop_reason === 'refusal') {
+    throw new ProviderError(
+      'refused',
+      `model refusal (${message.stop_details?.category ?? 'unknown'})`,
+    )
+  }
+  if (message.stop_reason === 'max_tokens') {
+    throw new ProviderError('invalid_response', 'model response truncated (max_tokens)')
+  }
+  const text = message.content
+    .filter((b) => b.type === 'text' && typeof b.text === 'string')
+    .map((b) => b.text)
+    .join('')
+  if (!text) throw new ProviderError('invalid_response', 'empty model response')
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw new ProviderError('invalid_response', 'model response is not JSON')
+  }
+}
+
 export const ADAPTERS: Record<string, ProviderAdapter> = {
   'gemini-developer': geminiDeveloper,
+  anthropic,
 }
 
 // --- gradeWithModel ---------------------------------------------------------------------------
@@ -111,6 +249,8 @@ export type GradeWithModelInput = {
   timeoutMs?: number
   retryDelayMs?: number
   fetchImpl?: typeof fetch
+  anthropicSdk?: AnthropicSdk
+  anthropicFallbacks?: boolean
 }
 
 /**
@@ -134,6 +274,8 @@ export async function gradeWithModel(input: GradeWithModelInput): Promise<ModelF
     model: input.model,
     signal: controller.signal,
     fetchImpl: input.fetchImpl ?? fetch,
+    anthropicSdk: input.anthropicSdk,
+    anthropicFallbacks: input.anthropicFallbacks,
   }
 
   try {

@@ -3,11 +3,15 @@
 // The image is only forwarded to the model and never stored or logged.
 //
 // Secrets (Supabase → Edge Functions → Secrets):
+//   GRADING_PROVIDER (optional)        adapter name: `gemini-developer` (default) or `anthropic`
 //   GEMINI_API_KEY                     API key of the provider `gemini-developer`
-//   GRADING_PROVIDER (optional)        adapter name, default `gemini-developer`
-//   GEMINI_MODEL (optional)            model id, default see DEFAULT_MODEL
+//   GEMINI_MODEL (optional)            model id, default see DEFAULT_MODELS
+//   ANTHROPIC_API_KEY                  API key of the provider `anthropic` (Claude API)
+//   ANTHROPIC_MODEL (optional)         model id, default `claude-opus-5-5` (cheaper: claude-sonnet-5-5, claude-haiku-5-5)
+//   ANTHROPIC_FALLBACKS (optional)     `off` disables the server-side refusal fallback
 //   GRADING_LIMIT_PER_MINUTE / _PER_DAY / _GLOBAL_PER_DAY (optional) defaults 6 / 80 / 3000, 0 = off
 // SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY are provided by the runtime.
+import Anthropic from 'npm:@anthropic-ai/sdk@1.14.0'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import {
   GRADABLE_TYPES,
@@ -18,9 +22,27 @@ import {
   parseLimits,
   stripDataUrl,
 } from '../_shared/grading.ts'
-import { ProviderError, gradeWithModel } from '../_shared/provider.ts'
+import { ProviderError, gradeWithModel, type AnthropicSdk } from '../_shared/provider.ts'
 
-const DEFAULT_MODEL = 'gemini-3.1-flash-lite'
+const DEFAULT_MODELS: Record<string, { keyEnv: string; modelEnv: string; model: string }> = {
+  'gemini-developer': {
+    keyEnv: 'GEMINI_API_KEY',
+    modelEnv: 'GEMINI_MODEL',
+    model: 'gemini-3.1-flash-lite',
+  },
+  anthropic: { keyEnv: 'ANTHROPIC_API_KEY', modelEnv: 'ANTHROPIC_MODEL', model: 'claude-opus-5-5' },
+}
+// Claude SDK handed to the provider adapter (the adapter itself stays free of `npm:` imports).
+const anthropicSdk: AnthropicSdk = {
+  createClient: (options) =>
+    new Anthropic(options) as unknown as ReturnType<AnthropicSdk['createClient']>,
+  errors: {
+    APIError: Anthropic.APIError,
+    APIUserAbortError: Anthropic.APIUserAbortError,
+    APIConnectionTimeoutError: Anthropic.APIConnectionTimeoutError,
+    RateLimitError: Anthropic.RateLimitError,
+  },
+}
 const MAX_IMAGE_BASE64 = 2_000_000 // base64 length limit
 const MAX_BODY_BYTES = 2_100_000
 const MINUTE = 60_000
@@ -86,9 +108,11 @@ Deno.serve(async (req) => {
   }
 
   const provider = Deno.env.get('GRADING_PROVIDER') ?? 'gemini-developer'
-  const apiKey = Deno.env.get('GEMINI_API_KEY')
-  if (!apiKey) return json({ error: 'Die Korrektur ist nicht eingerichtet.' }, 500)
-  const model = Deno.env.get('GEMINI_MODEL') ?? DEFAULT_MODEL
+  const providerConfig = DEFAULT_MODELS[provider]
+  const apiKey = providerConfig ? Deno.env.get(providerConfig.keyEnv) : undefined
+  if (!providerConfig || !apiKey)
+    return json({ error: 'Die Korrektur ist nicht eingerichtet.' }, 500)
+  const model = Deno.env.get(providerConfig.modelEnv) ?? providerConfig.model
 
   // --- who is calling? (JWT verified by the platform; resolve the user from it) ---------------
   const userClient = createClient(
@@ -247,6 +271,8 @@ Deno.serve(async (req) => {
       system: prompt.system,
       user: prompt.user,
       image: { mime, base64: image },
+      anthropicSdk,
+      anthropicFallbacks: Deno.env.get('ANTHROPIC_FALLBACKS') !== 'off',
     })
   } catch (e) {
     const err = e instanceof ProviderError ? e : null
