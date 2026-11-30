@@ -67,7 +67,11 @@ function PresentationTip({ presentation }: { presentation: Graded['presentation'
       <LightbulbIcon aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
       <div>
         <p className="font-semibold">Tipp zur Darstellung</p>
-        <p>{presentation.comment || 'Schreib deine Schritte übersichtlich untereinander auf.'}</p>
+        <p>
+          <RichText
+            text={presentation.comment || 'Schreib deine Schritte übersichtlich untereinander auf.'}
+          />
+        </p>
       </div>
     </aside>
   )
