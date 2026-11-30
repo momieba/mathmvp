@@ -423,6 +423,7 @@ describe('presentation (tidiness)', () => {
     const p = buildPrompt({ type: 'handwritten', prompt: 'x', answer: {}, solution: {} })
     expect(p.system).toContain('presentation.tidy')
     expect(p.system).toContain('beeinflusst NICHT')
+    expect(p.system).toContain(':(-4)') // notation rule: brackets around negative numbers
     expect(FEEDBACK_SCHEMA.properties.presentation.required).toEqual(['tidy', 'comment'])
   })
 
