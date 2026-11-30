@@ -1,4 +1,4 @@
-import { Lightbulb, Pencil, Camera } from 'lucide-react'
+import { Lightbulb, Pencil, Camera, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { AppHeader } from '@/components/layout/AppHeader'
@@ -184,6 +184,8 @@ function ExerciseCard({
   const [selected, setSelected] = useState<number[]>([])
   const [hints, setHints] = useState<string[]>([])
   const [noMoreHints, setNoMoreHints] = useState(false)
+  const [hintsOpen, setHintsOpen] = useState(false)
+  const [hintBusy, setHintBusy] = useState(false)
   const handwriting = HANDWRITING_ENABLED && isHandwritten(exercise)
   const choice = !handwriting && exercise.type === 'multiple_choice'
   const graded = grade.data?.status === 'graded' ? grade.data : undefined
@@ -226,9 +228,22 @@ function ExerciseCard({
   }
 
   async function nextHint() {
-    const hint = await fetchHint(exercise.id, hints.length)
-    if (hint) setHints((h) => [...h, hint])
-    else setNoMoreHints(true)
+    if (hintBusy) return
+    setHintBusy(true)
+    try {
+      const hint = await fetchHint(exercise.id, hints.length)
+      if (hint) setHints((h) => [...h, hint])
+      else setNoMoreHints(true)
+    } finally {
+      setHintBusy(false)
+    }
+  }
+
+  // Handwriting: the hint button sits next to "Lösung abgeben"; the hints open in a panel above it.
+  async function toggleHints() {
+    if (hintsOpen) return setHintsOpen(false)
+    if (hints.length === 0 && !noMoreHints) await nextHint()
+    setHintsOpen(true)
   }
 
   const canSubmit = handwriting
@@ -267,6 +282,45 @@ function ExerciseCard({
     </Button>
   )
 
+  const hintButton = (className?: string) => (
+    <Button
+      type="button"
+      variant="outline"
+      aria-label="Hinweis anzeigen"
+      aria-expanded={hintsOpen}
+      aria-controls="hint-panel"
+      disabled={grade.isPending || hintBusy}
+      onClick={() => void toggleHints()}
+      className={cn('min-h-11 gap-1.5 max-md:min-w-11 max-md:px-2', className)}
+    >
+      <Lightbulb aria-hidden="true" />
+      <span className="max-md:sr-only">Hinweis</span>
+    </Button>
+  )
+  const hintPanel = (className?: string) =>
+    hintsOpen && (
+      <HintPanel
+        hints={hints}
+        noMore={noMoreHints}
+        busy={hintBusy}
+        onNext={() => void nextHint()}
+        onClose={() => setHintsOpen(false)}
+        className={className}
+      />
+    )
+  const showHintInBar = handwriting && !result
+  // Next to the submit button (tool bar / bar of its own): both, plus the panel floating above the bar.
+  const barActions = (submitClass?: string) => (
+    <div className="flex shrink-0 items-center gap-1">
+      {showHintInBar && hintButton()}
+      {submitButton(submitClass)}
+      {showHintInBar &&
+        hintPanel(
+          'absolute inset-x-0 bottom-full max-h-[45vh] overflow-y-auto border-t-2 shadow-lg',
+        )}
+    </div>
+  )
+
   // Task text; for handwriting it is the top of the sheet, so it sits tight on the squared paper.
   const taskBlock = (
     <section aria-labelledby="task-heading" className={cn(handwriting && 'px-4 py-3')}>
@@ -286,7 +340,7 @@ function ExerciseCard({
   )
 
   return (
-    <form onSubmit={onSubmit} className={cn('flex flex-col gap-6', handwriting && 'max-md:pb-20')}>
+    <form onSubmit={onSubmit} className={cn('flex flex-col gap-6', handwriting && 'max-md:pb-32')}>
       {/* Aufgabe: bei Handschrift oben auf dem Blatt (s. u.), sonst frei über der Antwort */}
       {!handwriting && taskBlock}
 
@@ -357,8 +411,12 @@ function ExerciseCard({
                 ) : null}
               </div>
               {handwriting && marginBeside && (
-                <div className="bg-background sticky bottom-0 z-10 mt-auto border-t-2 p-2">
-                  {submitButton('w-full')}
+                <div className="bg-background sticky bottom-0 z-10 mt-auto border-t-2">
+                  {showHintInBar && hintPanel('max-h-[40vh] overflow-y-auto border-b-2')}
+                  <div className="flex items-center gap-2 p-2">
+                    {showHintInBar && hintButton('shrink-0')}
+                    {submitButton('flex-1')}
+                  </div>
                 </div>
               )}
             </>
@@ -409,7 +467,7 @@ function ExerciseCard({
                     disabled={grade.isPending}
                     readOnly={!!graded}
                     marks={graded && mode === 'drawing' ? marksOf(graded.steps) : undefined}
-                    action={inToolbar ? submitButton('shrink-0') : undefined}
+                    action={inToolbar ? barActions('shrink-0') : undefined}
                     onChange={(ink) => {
                       setHasInk(ink)
                       if (grade.data?.status === 'unreadable' || grade.error) grade.reset()
@@ -430,7 +488,7 @@ function ExerciseCard({
               </Tabs>
               {ownBar && (
                 <div role="group" aria-label="Abgeben" className={cn(sheetBarClass, 'justify-end')}>
-                  {submitButton()}
+                  {barActions()}
                 </div>
               )}
             </>
@@ -455,7 +513,7 @@ function ExerciseCard({
       )}
 
       {/* Hinweise */}
-      {hints.length > 0 && !result && (
+      {!handwriting && hints.length > 0 && !result && (
         <ul className="space-y-2" aria-label="Hinweise">
           {hints.map((h, i) => (
             <li key={i} className="bg-marker text-marker-foreground flex gap-3 rounded-lg p-3">
@@ -489,7 +547,7 @@ function ExerciseCard({
 
       <div className="flex flex-wrap items-center gap-3">
         {!handwriting && submitButton()}
-        {!result && (
+        {!result && !handwriting && (
           <Button
             type="button"
             variant="outline"
@@ -510,6 +568,73 @@ function ExerciseCard({
         )}
       </div>
     </form>
+  )
+}
+
+/** Revealed hints (handwriting): a closable panel above the action bar, so nobody has to scroll. */
+function HintPanel({
+  hints,
+  noMore,
+  busy,
+  onNext,
+  onClose,
+  className,
+}: {
+  hints: string[]
+  noMore: boolean
+  busy: boolean
+  onNext: () => void
+  onClose: () => void
+  className?: string
+}) {
+  return (
+    <section
+      id="hint-panel"
+      aria-label="Hinweise"
+      className={cn('bg-marker text-marker-foreground p-3 text-left', className)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onClose()
+      }}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <ul className="min-w-0 flex-1 space-y-2">
+          {hints.map((h, i) => (
+            <li key={i} className="flex gap-3">
+              <Lightbulb aria-hidden="true" className="mt-1 size-5 shrink-0" />
+              <span>
+                <span className="font-semibold">Hinweis {i + 1}: </span>
+                <RichText text={h} />
+              </span>
+            </li>
+          ))}
+        </ul>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label="Hinweise schließen"
+          className="min-h-11 min-w-11 shrink-0"
+          onClick={onClose}
+        >
+          <X aria-hidden="true" />
+        </Button>
+      </div>
+      <div className="mt-2" role="status">
+        {noMore ? (
+          <p className="text-fine">Keine weiteren Hinweise</p>
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            disabled={busy}
+            onClick={onNext}
+          >
+            Noch ein Hinweis
+          </Button>
+        )}
+      </div>
+    </section>
   )
 }
 

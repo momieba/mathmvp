@@ -58,7 +58,7 @@ type Props = {
  * bottom of the viewport. Shared by the tool bar and the action bars next to it.
  */
 export const sheetBarClass =
-  'bg-background flex items-center justify-between gap-1 border-t-2 p-2 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-30 max-md:flex-nowrap max-md:px-2 max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))] md:sticky md:bottom-0 md:z-10 md:flex-wrap'
+  'bg-background flex items-center justify-between gap-1 border-t-2 p-2 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-30 max-md:flex-wrap max-md:px-2 max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))] md:sticky md:bottom-0 md:z-10 md:flex-wrap'
 
 export type Mark = NonNullable<Props['marks']>[number]
 
