@@ -140,7 +140,7 @@ export function ExamTask({
 
   const taskBlock = (
     <div className={cn(handwriting && 'px-4 py-3')}>
-      <h2 id={`task-${exercise.id}`} className="text-h3">
+      <h2 id={`task-${exercise.id}`} tabIndex={-1} className="text-h3 outline-none">
         Aufgabe {number}
       </h2>
       <div className="text-prose measure mt-1">

@@ -22,9 +22,13 @@ import {
   emptyHistory,
   ERASER_WIDTH,
   hasInk,
+  inkLines,
   historyReducer,
+  inkBottom,
   PEN_WIDTH,
   planExport,
+  snapToInk,
+  readOnlyRows,
   type Box,
   type ExportPlan,
   type Point,
@@ -70,6 +74,10 @@ const rowsForScreen = () =>
   typeof window === 'undefined'
     ? MIN_ROWS
     : Math.min(MAX_ROWS, Math.max(MIN_ROWS, Math.ceil((window.innerHeight * SCREENS) / KARO_SIZE)))
+const READONLY_MIN_ROWS = 8 // a nearly empty sheet still keeps a few rows (marks sit near the ink)
+// Free rows below the lowest ink: marks lie within the export crop (ink + ~29 px) and reach 14 px
+// below their box (wavy line + step circle), so 3 rows (60 px) keep every mark visible.
+const READONLY_SLACK_ROWS = 3
 const INK_FALLBACK = '#1e3fbf' // Königsblau, light theme token
 const WRONG_FALLBACK = '#c2132d'
 const CORRECT_FALLBACK = '#1b7a3a'
@@ -100,6 +108,16 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle, Props>(
     const lastPlan = useRef<ExportPlan | null>(null) // crop of the last exported image (for marks)
     const [announcement, setAnnouncement] = useState('')
     const locked = disabled || readOnly
+    // Read-only (result shown): only as tall as what was written, so the model solution follows
+    // right below. Coordinates stay put (the origin is the top edge); editable again = full height.
+    const shownRows = readOnly
+      ? readOnlyRows(inkBottom(strokes), {
+          karo: KARO_SIZE,
+          slack: READONLY_SLACK_ROWS,
+          minRows: READONLY_MIN_ROWS,
+          maxRows: rows,
+        })
+      : rows
 
     useEffect(() => {
       const onResize = () => setRows((r) => Math.max(r, rowsForScreen()))
@@ -139,10 +157,13 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle, Props>(
         const wrong = getComputedStyle(canvas).getPropertyValue('--wrong').trim() || WRONG_FALLBACK
         const right =
           getComputedStyle(canvas).getPropertyValue('--correct').trim() || CORRECT_FALLBACK
+        // The grader's boxes are only approximate: they pick the line, the ink decides the position.
+        const lines = inkLines(strokesRef.current)
         for (const m of marksRef.current) {
-          const u = boxToCanvas(m.box, plan)
-          if (m.kind === 'correct') drawCheck(ctx, u, right)
-          else drawMark(ctx, u, m.label, wrong)
+          const at = snapToInk(boxToCanvas(m.box, plan), lines)
+          if (!at) continue
+          if (m.kind === 'correct') drawCheck(ctx, { x1: at.lineRight, y: at.mid + 6 }, right)
+          else drawMark(ctx, { x0: at.x0, x1: at.x1, y: at.bottom }, m.label, wrong)
         }
       }
     }, [])
@@ -343,7 +364,7 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle, Props>(
             disabled && 'opacity-60',
           )}
           style={{
-            height: rows * KARO_SIZE,
+            height: shownRows * KARO_SIZE,
             touchAction: locked ? 'pan-y' : 'none',
             WebkitTouchCallout: 'none',
             WebkitUserSelect: 'none',
@@ -475,11 +496,7 @@ function drawMark(
 }
 
 /** Discreet check at the right end of a correct line (no underline, no number). */
-function drawCheck(
-  ctx: CanvasRenderingContext2D,
-  u: { x0: number; x1: number; y: number },
-  color: string,
-) {
+function drawCheck(ctx: CanvasRenderingContext2D, u: { x1: number; y: number }, color: string) {
   const cx = u.x1 + 18
   const cy = u.y - 6
   ctx.save()

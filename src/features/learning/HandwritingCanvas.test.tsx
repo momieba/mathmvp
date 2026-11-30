@@ -51,6 +51,7 @@ function draw(canvas: Element, type: 'mouse' | 'pen' | 'touch' = 'mouse', x = 40
 }
 
 const sheet = () => screen.getByRole('img', { name: /Schreibfläche/ })
+const done = () => screen.getByRole('img', { name: 'Deine abgegebene Lösung' })
 const button = (name: string) => screen.getByRole('button', { name })
 
 describe('HandwritingCanvas', () => {
@@ -156,6 +157,44 @@ describe('HandwritingCanvas', () => {
     rerender(<HandwritingCanvas readOnly />)
     expect(screen.queryByRole('group', { name: 'Zeichenwerkzeuge' })).not.toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Deine abgegebene Lösung' })).toBeInTheDocument()
+  })
+
+  describe('height in the result state', () => {
+    it('shrinks to the written height plus a few rows when read-only', () => {
+      const { rerender } = render(<HandwritingCanvas />)
+      draw(sheet(), 'mouse', 40, 400) // lowest ink at y = 410
+      expect(sheet().style.height).toBe('1200px')
+      rerender(<HandwritingCanvas readOnly />)
+      expect(done().style.height).toBe('480px') // ceil(410 / 20) = 21 rows + 3
+    })
+
+    it('keeps a minimum of rows for little ink', () => {
+      const { rerender } = render(<HandwritingCanvas />)
+      draw(sheet())
+      rerender(<HandwritingCanvas readOnly />)
+      expect(done().style.height).toBe('160px')
+    })
+
+    it('restores the full height without losing strokes when editable again', () => {
+      const onChange = vi.fn()
+      const { rerender } = render(<HandwritingCanvas onChange={onChange} />)
+      draw(sheet(), 'mouse', 40, 400)
+      rerender(<HandwritingCanvas readOnly onChange={onChange} />)
+      rerender(<HandwritingCanvas onChange={onChange} />)
+      expect(sheet().style.height).toBe('1200px')
+      expect(onChange).toHaveBeenLastCalledWith(true)
+      expect(button('Rückgängig')).toBeEnabled()
+    })
+
+    it('keeps the marks and the strokes on the same coordinates (only the height changes)', () => {
+      const marks = [{ box: [100, 100, 200, 400] as [number, number, number, number], label: 1 }]
+      const { rerender } = render(<HandwritingCanvas />)
+      draw(sheet(), 'mouse', 40, 400)
+      rerender(<HandwritingCanvas />)
+      const before = sheet().getBoundingClientRect()
+      rerender(<HandwritingCanvas readOnly marks={marks} />)
+      expect(done().getBoundingClientRect()).toEqual(before) // origin (top left) untouched
+    })
   })
 
   it('has no "Mehr Platz" / "Weniger Platz" any more', () => {

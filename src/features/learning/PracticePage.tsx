@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { buttonClass } from '@/lib/buttonClass'
 import { cn } from '@/lib/utils'
+import { scrollToStart, scrollToTop } from '@/lib/scroll'
 import { LG_QUERY, useMediaQuery } from '@/lib/useMediaQuery'
 import {
   fetchHint,
@@ -148,6 +149,7 @@ function PracticeView({ slug }: { slug: string }) {
               key={`${current.id}-${round}`}
               exercise={current}
               onNext={next}
+              arrivedByNext={round > 0}
               onResult={(correct) => setResults((r) => [...r, correct])}
               recommendation={recommendation}
               onDismissRecommendation={() => setDismissed(true)}
@@ -162,12 +164,15 @@ function PracticeView({ slug }: { slug: string }) {
 function ExerciseCard({
   exercise,
   onNext,
+  arrivedByNext,
   onResult,
   recommendation,
   onDismissRecommendation,
 }: {
   exercise: PracticeExercise
   onNext: () => void
+  /** Mounted by "Nächste Aufgabe": start at the top of the page, focus on the task heading. */
+  arrivedByNext: boolean
   onResult: (correct: boolean) => void
   /** Shown below the result when the subtopic is shaky. */
   recommendation: Recommendation | null
@@ -194,6 +199,22 @@ function ExerciseCard({
   const pending = submit.isPending || grade.isPending
   const multi = exercise.presentation.multi === true
   const marginBeside = useMediaQuery(LG_QUERY) // correction margin sits beside the sheet
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const sheetRef = useRef<HTMLDivElement>(null)
+
+  // New exercise via "Nächste Aufgabe": back to the top, keyboard/screen reader users follow.
+  useEffect(() => {
+    if (!arrivedByNext) return
+    scrollToTop()
+    headingRef.current?.focus({ preventScroll: true })
+  }, [arrivedByNext])
+
+  // Handwriting result: show the start of the own solution; the model solution follows right below
+  // (the sheet shrinks to the written height in the result state).
+  const gotResult = !!result
+  useEffect(() => {
+    if (handwriting && gotResult) scrollToStart(sheetRef.current)
+  }, [handwriting, gotResult])
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
@@ -324,7 +345,12 @@ function ExerciseCard({
   // Task text; for handwriting it is the top of the sheet, so it sits tight on the squared paper.
   const taskBlock = (
     <section aria-labelledby="task-heading" className={cn(handwriting && 'px-4 py-3')}>
-      <h2 id="task-heading" className="text-fine text-muted-foreground font-sans font-normal">
+      <h2
+        id="task-heading"
+        ref={headingRef}
+        tabIndex={-1}
+        className="text-fine text-muted-foreground font-sans font-normal outline-none"
+      >
         Aufgabe, {difficultyLabels[exercise.difficulty]}
       </h2>
       <div className="text-prose measure mt-1">
@@ -390,126 +416,132 @@ function ExerciseCard({
           </div>
         </section>
       ) : (
-        <GridPaper
-          as="section"
-          raised
-          aria-label="Antwortbereich"
-          margin={
-            <>
-              <div
-                role="status"
-                className={cn(handwriting && 'lg:sticky lg:top-4 lg:px-4 lg:py-3')}
-              >
-                {grade.isPending ? (
-                  <PendingNote />
-                ) : unreadable ? (
-                  <UnreadableNote reason={unreadable.reason} photo={mode === 'photo'} />
-                ) : graded ? (
-                  <HandwritingNotes result={graded} />
-                ) : submit.data ? (
-                  <ResultNote result={submit.data} />
-                ) : null}
-              </div>
-              {handwriting && marginBeside && (
-                <div className="bg-background sticky bottom-0 z-10 mt-auto border-t-2">
-                  {showHintInBar && hintPanel('max-h-[40vh] overflow-y-auto border-b-2')}
-                  <div className="flex items-center gap-2 p-2">
-                    {showHintInBar && hintButton('shrink-0')}
-                    {submitButton('flex-1')}
+        <div ref={sheetRef}>
+          <GridPaper
+            as="section"
+            raised
+            aria-label="Antwortbereich"
+            margin={
+              <>
+                <div
+                  role="status"
+                  className={cn(handwriting && 'lg:sticky lg:top-4 lg:px-4 lg:py-3')}
+                >
+                  {grade.isPending ? (
+                    <PendingNote />
+                  ) : unreadable ? (
+                    <UnreadableNote reason={unreadable.reason} photo={mode === 'photo'} />
+                  ) : graded ? (
+                    <HandwritingNotes result={graded} />
+                  ) : submit.data ? (
+                    <ResultNote result={submit.data} />
+                  ) : null}
+                </div>
+                {handwriting && marginBeside && (
+                  <div className="bg-background sticky bottom-0 z-10 mt-auto border-t-2">
+                    {showHintInBar && hintPanel('max-h-[40vh] overflow-y-auto border-b-2')}
+                    <div className="flex items-center gap-2 p-2">
+                      {showHintInBar && hintButton('shrink-0')}
+                      {submitButton('flex-1')}
+                    </div>
                   </div>
-                </div>
-              )}
-            </>
-          }
-          marginAt={handwriting ? 'lg' : 'md'}
-          marginClassName={
-            handwriting
-              ? 'max-lg:has-[[role=status]:empty]:hidden lg:flex lg:flex-col lg:p-0'
-              : 'max-md:has-[[role=status]:empty]:hidden'
-          }
-          contentClassName={handwriting ? 'p-0' : 'py-4'}
-        >
-          {handwriting ? (
-            <>
-              <Tabs
-                value={mode}
-                onValueChange={(v) => {
-                  setMode(v === 'photo' ? 'photo' : 'drawing')
-                  if (grade.data?.status === 'unreadable' || grade.error) grade.reset()
-                }}
-                className="gap-0"
-              >
-                <div className="bg-background/60 border-b p-2">
-                  <TabsList aria-label="Wie gibst du deine Lösung ab?" className="h-auto">
-                    <TabsTrigger
-                      value="drawing"
-                      className="min-h-11 px-4"
+                )}
+              </>
+            }
+            marginAt={handwriting ? 'lg' : 'md'}
+            marginClassName={
+              handwriting
+                ? 'max-lg:has-[[role=status]:empty]:hidden lg:flex lg:flex-col lg:p-0'
+                : 'max-md:has-[[role=status]:empty]:hidden'
+            }
+            contentClassName={handwriting ? 'p-0' : 'py-4'}
+          >
+            {handwriting ? (
+              <>
+                <Tabs
+                  value={mode}
+                  onValueChange={(v) => {
+                    setMode(v === 'photo' ? 'photo' : 'drawing')
+                    if (grade.data?.status === 'unreadable' || grade.error) grade.reset()
+                  }}
+                  className="gap-0"
+                >
+                  <div className="bg-background/60 border-b p-2">
+                    <TabsList aria-label="Wie gibst du deine Lösung ab?" className="h-auto">
+                      <TabsTrigger
+                        value="drawing"
+                        className="min-h-11 px-4"
+                        disabled={pending || !!graded}
+                      >
+                        <Pencil aria-hidden="true" />
+                        Zeichnen
+                      </TabsTrigger>
+                      <TabsTrigger
+                        value="photo"
+                        className="min-h-11 px-4"
+                        disabled={pending || !!graded}
+                      >
+                        <Camera aria-hidden="true" />
+                        Foto
+                      </TabsTrigger>
+                    </TabsList>
+                  </div>
+                  {taskBlock}
+                  {/* Both panels stay mounted so the drawing survives switching to the photo and back. */}
+                  <TabsContent value="drawing" keepMounted className="text-base">
+                    <HandwritingCanvas
+                      ref={canvasRef}
+                      disabled={grade.isPending}
+                      readOnly={!!graded}
+                      marks={graded && mode === 'drawing' ? marksOf(graded.steps) : undefined}
+                      action={inToolbar ? barActions('shrink-0') : undefined}
+                      onChange={(ink) => {
+                        setHasInk(ink)
+                        if (grade.data?.status === 'unreadable' || grade.error) grade.reset()
+                      }}
+                    />
+                  </TabsContent>
+                  <TabsContent value="photo" keepMounted className="text-base">
+                    <PhotoInput
+                      key={photoKey}
                       disabled={pending || !!graded}
-                    >
-                      <Pencil aria-hidden="true" />
-                      Zeichnen
-                    </TabsTrigger>
-                    <TabsTrigger
-                      value="photo"
-                      className="min-h-11 px-4"
-                      disabled={pending || !!graded}
-                    >
-                      <Camera aria-hidden="true" />
-                      Foto
-                    </TabsTrigger>
-                  </TabsList>
-                </div>
-                {taskBlock}
-                {/* Both panels stay mounted so the drawing survives switching to the photo and back. */}
-                <TabsContent value="drawing" keepMounted className="text-base">
-                  <HandwritingCanvas
-                    ref={canvasRef}
-                    disabled={grade.isPending}
-                    readOnly={!!graded}
-                    marks={graded && mode === 'drawing' ? marksOf(graded.steps) : undefined}
-                    action={inToolbar ? barActions('shrink-0') : undefined}
-                    onChange={(ink) => {
-                      setHasInk(ink)
-                      if (grade.data?.status === 'unreadable' || grade.error) grade.reset()
-                    }}
-                  />
-                </TabsContent>
-                <TabsContent value="photo" keepMounted className="text-base">
-                  <PhotoInput
-                    key={photoKey}
-                    disabled={pending || !!graded}
-                    marks={graded && mode === 'photo' ? marksOf(graded.steps) : undefined}
-                    onChange={(image) => {
-                      setPhoto(image)
-                      if (grade.data?.status === 'unreadable' || grade.error) grade.reset()
-                    }}
-                  />
-                </TabsContent>
-              </Tabs>
-              {ownBar && (
-                <div role="group" aria-label="Abgeben" className={cn(sheetBarClass, 'justify-end')}>
-                  {barActions()}
-                </div>
-              )}
-            </>
-          ) : exercise.type === 'numeric' ? (
-            <div className="flex items-center gap-3">
-              <Input
-                aria-label="Deine Antwort"
-                inputMode="decimal"
-                autoComplete="off"
-                placeholder="Deine Antwort"
-                className="bg-background disabled:bg-background dark:bg-background dark:disabled:bg-background max-w-48 disabled:opacity-100"
-                value={value}
-                disabled={!!result}
-                onChange={(e) => setValue(e.target.value)}
-              />
-              {exercise.presentation.unit && (
-                <span className="text-muted-foreground">{exercise.presentation.unit}</span>
-              )}
-            </div>
-          ) : null}
-        </GridPaper>
+                      marks={graded && mode === 'photo' ? marksOf(graded.steps) : undefined}
+                      onChange={(image) => {
+                        setPhoto(image)
+                        if (grade.data?.status === 'unreadable' || grade.error) grade.reset()
+                      }}
+                    />
+                  </TabsContent>
+                </Tabs>
+                {ownBar && (
+                  <div
+                    role="group"
+                    aria-label="Abgeben"
+                    className={cn(sheetBarClass, 'justify-end')}
+                  >
+                    {barActions()}
+                  </div>
+                )}
+              </>
+            ) : exercise.type === 'numeric' ? (
+              <div className="flex items-center gap-3">
+                <Input
+                  aria-label="Deine Antwort"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="Deine Antwort"
+                  className="bg-background disabled:bg-background dark:bg-background dark:disabled:bg-background max-w-48 disabled:opacity-100"
+                  value={value}
+                  disabled={!!result}
+                  onChange={(e) => setValue(e.target.value)}
+                />
+                {exercise.presentation.unit && (
+                  <span className="text-muted-foreground">{exercise.presentation.unit}</span>
+                )}
+              </div>
+            ) : null}
+          </GridPaper>
+        </div>
       )}
 
       {/* Hinweise */}

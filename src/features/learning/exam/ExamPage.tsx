@@ -5,6 +5,7 @@ import { AppHeader } from '@/components/layout/AppHeader'
 import { PageShell } from '@/components/layout/PageShell'
 import { Button } from '@/components/ui/button'
 import { buttonClass } from '@/lib/buttonClass'
+import { scrollToTop } from '@/lib/scroll'
 import { cn } from '@/lib/utils'
 import { useTopic, type TopicDetail } from '../api'
 import { useExamExercises, useStartExam, type ExamStart } from './api'
@@ -130,6 +131,15 @@ function ExamRun({
     Object.fromEntries(start.answeredIds.map((id) => [id, 'saved' as const])),
   )
   const [index, setIndex] = useState(0)
+  // Switching tasks: back to the top, focus on the new task heading (not on the first render).
+  const shownIndex = useRef(0)
+  useEffect(() => {
+    if (shownIndex.current === index) return
+    shownIndex.current = index
+    scrollToTop()
+    const id = exercises.data?.[index]?.id
+    document.getElementById(`task-${id}`)?.focus({ preventScroll: true })
+  }, [index, exercises.data])
   const [confirming, setConfirming] = useState(false)
   const [finishing, setFinishing] = useState(false)
   const pending = useRef(new Set<Promise<unknown>>())

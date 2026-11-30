@@ -121,6 +121,93 @@ beforeEach(() => {
   submitData = undefined
 })
 
+describe('scrolling', () => {
+  let scrollTo: ReturnType<typeof vi.spyOn>
+  let scrollIntoView: ReturnType<typeof vi.spyOn>
+  const reduceMotion = (reduce: boolean) =>
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('prefers-reduced-motion') ? reduce : false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+  beforeEach(() => {
+    scrollTo = vi.spyOn(window, 'scrollTo')
+    scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView')
+    reduceMotion(false)
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  const mcResult = {
+    correct: true,
+    answer: { correct: [1] },
+    solution: { steps: [{ text: 'Rechne.' }], result: '5' },
+  }
+
+  it('goes to the top and focuses the task heading after "Nächste Aufgabe", not on first load', () => {
+    gradeState = { isPending: false, error: null, data: gradedResult }
+    renderPage()
+    expect(scrollTo).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Nächste Aufgabe' }))
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
+    expect(screen.getByRole('heading', { name: /Aufgabe, leicht/ })).toHaveFocus()
+  })
+
+  it('also does so for multiple choice', () => {
+    exercise = {
+      ...numeric,
+      type: 'multiple_choice',
+      presentation: { options: ['3', '5'], multi: false },
+    }
+    submitData = mcResult
+    renderPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Nächste Aufgabe' }))
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
+    expect(screen.getByRole('heading', { name: /Aufgabe, leicht/ })).toHaveFocus()
+  })
+
+  it('does not animate with prefers-reduced-motion', () => {
+    reduceMotion(true)
+    gradeState = { isPending: false, error: null, data: gradedResult }
+    renderPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Nächste Aufgabe' }))
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'auto' })
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'auto' })
+  })
+
+  it('scrolls to the start of the own solution when the handwriting result arrives', () => {
+    const { rerender } = renderPageWithUnmount()
+    expect(scrollIntoView).not.toHaveBeenCalled()
+    gradeState = { isPending: false, error: null, data: gradedResult }
+    rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/app/ueben/hypotenuse']}>
+          <Routes>
+            <Route path="/app/ueben/:slug" element={<PracticePage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    const sheet = screen.getByRole('region', { name: 'Antwortbereich' })
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(scrollIntoView.mock.contexts[0]).toBe(sheet.parentElement)
+  })
+
+  it('does not jump for multiple choice (the result sits right below the options)', () => {
+    exercise = {
+      ...numeric,
+      type: 'multiple_choice',
+      presentation: { options: ['3', '5'], multi: false },
+    }
+    submitData = mcResult
+    renderPage()
+    expect(scrollIntoView).not.toHaveBeenCalled()
+  })
+})
+
 describe('PracticePage with handwriting', () => {
   it('shows the drawing surface instead of a result field for numeric tasks', () => {
     renderPage()
