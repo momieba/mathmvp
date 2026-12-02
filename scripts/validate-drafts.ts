@@ -7,6 +7,7 @@ import { join, sep } from 'node:path'
 import { z } from 'zod'
 import { curriculumDraftSchema } from '../src/features/curriculum/schema'
 import { exerciseDraftFileSchema } from '../src/features/exercises/schema'
+import { lessonFileProblem, lessonSchema, type Lesson } from '../src/features/lessons/schema'
 import { skillCatalogSchema } from '../src/features/skills/schema'
 import { unknownSkillTags } from '../src/features/skills/tags'
 import { loadCatalogSlugs } from './skill-catalog'
@@ -22,6 +23,7 @@ function schemaFor(file: string) {
   if (file.includes(`${sep}exercises${sep}`) || file.includes('/exercises/'))
     return exerciseDraftFileSchema
   if (file.includes(`${sep}skills${sep}`) || file.includes('/skills/')) return skillCatalogSchema
+  if (file.includes(`${sep}lessons${sep}`) || file.includes('/lessons/')) return lessonSchema
   return null
 }
 
@@ -33,7 +35,7 @@ const catalogSlugs = loadCatalogSlugs()
 for (const file of files) {
   const schema = schemaFor(file)
   if (!schema) {
-    console.warn(`SKIP  ${file} (not under curriculum/, exercises/ or skills/)`)
+    console.warn(`SKIP  ${file} (not under curriculum/, exercises/, skills/ or lessons/)`)
     continue
   }
   let data: unknown
@@ -53,7 +55,14 @@ for (const file of files) {
           catalogSlugs,
         )
       : []
-  if (result.success && unknownTags.length) {
+  const nameProblem =
+    result.success && schema === lessonSchema
+      ? lessonFileProblem(file, result.data as Lesson)
+      : null
+  if (nameProblem) {
+    failed++
+    console.error(`FAIL  ${file}\n  ${nameProblem}`)
+  } else if (result.success && unknownTags.length) {
     failed++
     console.error(`FAIL  ${file}
   unknown skill tags (not in drafts/skills): ${unknownTags.join(', ')}`)
