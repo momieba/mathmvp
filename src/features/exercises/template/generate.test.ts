@@ -522,6 +522,21 @@ describe('generateExercises – context vars', () => {
     expect(exercises[2]!.skills).toEqual([])
   })
 
+  it('appends a level note to the inspiration', () => {
+    const [first] = generateExercises({
+      ...base,
+      levels: [
+        {
+          ...level([{ id: 'a', prompt: 'A {{P}} {{x}}', vars: { P: 'A' } }]),
+          inspiration: 'Enthält bewusst eine überflüssige Angabe: Farbe.',
+        },
+      ],
+    })
+    expect(first!.inspiration).toMatch(
+      /Zahlen\. Enthält bewusst eine überflüssige Angabe: Farbe\.$/,
+    )
+  })
+
   it('rejects contexts with different var names', () => {
     expect(() =>
       generateExercises({

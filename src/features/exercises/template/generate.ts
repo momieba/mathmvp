@@ -203,7 +203,7 @@ export function generateExercises(input: unknown, options: GenerateOptions = {})
             .map((s) => renderStep(s, render)),
           result: render(level.solution.result),
         },
-        inspiration: `Generiert aus Vorlage "${template.id}", Stufe "${level.id}", Seed ${seed}. Eigene Formulierung und Zahlen.`,
+        inspiration: `Generiert aus Vorlage "${template.id}", Stufe "${level.id}", Seed ${seed}. Eigene Formulierung und Zahlen.${level.inspiration ? ` ${level.inspiration}` : ''}`,
         ...answerPart,
       }
       // Same prompt from different parameters (e.g. symmetric swap) counts as duplicate.

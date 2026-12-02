@@ -116,6 +116,11 @@ export const templateLevelSchema = z.object({
   answer: templateAnswerSchema,
   solution: z.object({ steps: z.array(templateStepSchema).min(1), result: text }),
   hints: z.array(text).optional(),
+  /**
+   * Appended to the generated `inspiration` note, e.g. "Enthält bewusst eine überflüssige Angabe: …"
+   * (deliberate extra information in `anwendung` exercises).
+   */
+  inspiration: z.string().min(1).optional(),
   /** Skill tags of this level; replaces the template-level `skills` completely (also `[]`). */
   skills: skillTagsSchema.optional(),
 })
