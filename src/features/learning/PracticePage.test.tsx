@@ -24,6 +24,13 @@ vi.mock('./api', () => ({
   usePublishedVideos: () => ({ data: new Map() }),
 }))
 
+const { lessonState } = vi.hoisted(() => ({
+  lessonState: { data: null as unknown },
+}))
+vi.mock('@/features/lessons/api', () => ({
+  useLesson: () => ({ isPending: false, data: lessonState.data }),
+}))
+
 vi.mock('./image', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./image')>()),
   prepareImage: vi.fn(),

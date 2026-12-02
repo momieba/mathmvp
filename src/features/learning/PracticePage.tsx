@@ -1,6 +1,6 @@
-import { Lightbulb, Pencil, Camera, X } from 'lucide-react'
+import { BookOpen, Lightbulb, Pencil, Camera, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, Navigate, useParams, useSearchParams } from 'react-router'
 import { AppHeader } from '@/components/layout/AppHeader'
 import { PageShell } from '@/components/layout/PageShell'
 import { DiagramView } from '@/components/math/DiagramView'
@@ -9,6 +9,7 @@ import { GridPaper } from '@/components/paper/GridPaper'
 import { MarginNote } from '@/components/paper/MarginNote'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useLesson } from '@/features/lessons/api'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { buttonClass } from '@/lib/buttonClass'
 import { cn } from '@/lib/utils'
@@ -60,6 +61,8 @@ function PracticeView({ slug }: { slug: string }) {
   const [pickedId, setPickedId] = useState<string | null>(null)
   const [results, setResults] = useState<boolean[]>([]) // this session, oldest first
   const [dismissed, setDismissed] = useState(false)
+  const lesson = useLesson(slug)
+  const [searchParams] = useSearchParams()
 
   const subtopicId = subtopic.data?.id
   const mine = subtopicId ? progress.data?.get(subtopicId) : undefined
@@ -97,6 +100,16 @@ function PracticeView({ slug }: { slug: string }) {
     setRound((r) => r + 1)
   }
 
+  // First visit (no attempts yet) and a lesson exists: start with the lesson. Only a
+  // recommendation – "Jetzt üben" there links with ?direkt=1 and skips this.
+  const skipLesson = searchParams.has('direkt')
+  const firstVisit = !!progress.data && (mine?.attemptCount ?? 0) === 0
+  if (!skipLesson && firstVisit && lesson.data) {
+    return <Navigate to={`/app/lernen/${slug}`} replace />
+  }
+  // Do not flash the first exercise before we know whether the lesson comes first.
+  const deciding = !skipLesson && (lesson.isPending || progress.isPending)
+
   // Handwriting needs a big sheet (tablets): wide page, task text keeps its reading measure.
   const width = current && HANDWRITING_ENABLED && isHandwritten(current) ? 'wide' : 'reading'
   const topic = subtopic.data?.topics
@@ -133,9 +146,18 @@ function PracticeView({ slug }: { slug: string }) {
           <section>
             <h1 className="text-title">{subtopic.data.title}</h1>
             <ScoreBar score={score} attemptCount={mine?.attemptCount ?? 0} className="mt-3" />
+            {lesson.data && (
+              <Link
+                to={`/app/lernen/${slug}`}
+                className={buttonClass({ variant: 'outline' }, 'mt-3')}
+              >
+                <BookOpen aria-hidden="true" />
+                Erklärung ansehen
+              </Link>
+            )}
           </section>
 
-          {exercises.isPending ? (
+          {exercises.isPending || deciding ? (
             <p role="status" className="text-muted-foreground">
               Die Aufgaben werden geladen …
             </p>

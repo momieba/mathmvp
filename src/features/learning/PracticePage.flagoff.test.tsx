@@ -19,6 +19,13 @@ vi.mock('@/lib/supabase', () => {
   return { supabase: { from: () => chain } }
 })
 
+const { lessonState } = vi.hoisted(() => ({
+  lessonState: { data: null as unknown },
+}))
+vi.mock('@/features/lessons/api', () => ({
+  useLesson: () => ({ isPending: false, data: lessonState.data }),
+}))
+
 const exercise: PracticeExercise = {
   id: 'e1',
   type: 'numeric',
