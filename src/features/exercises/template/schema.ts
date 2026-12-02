@@ -62,6 +62,12 @@ export const templateContextSchema = z.object({
    * become numbers ("{{a/2}}" → 2.5); other strings are rendered as text.
    */
   diagram: z.unknown().optional(),
+  /**
+   * Context-specific text variables, usable as placeholders everywhere (prompt, solution, hints,
+   * rubric), e.g. `{ "P": "A", "farbe1": "Rot" }` → `{{P}}`. All contexts of a level must define
+   * the same names; names must not clash with params/derived.
+   */
+  vars: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string()).optional(),
 })
 
 /**
@@ -94,7 +100,19 @@ export const templateLevelSchema = z.object({
   constraints: z.array(expr).default([]),
   /** Optional dedupe key expression, e.g. "sort([a, b])" when swapped values are the same exercise. */
   uniqueBy: expr.optional(),
-  contexts: z.array(templateContextSchema).min(1),
+  contexts: z
+    .array(templateContextSchema)
+    .min(1)
+    .refine(
+      (contexts) => {
+        const names = (c: { vars?: Record<string, string> }) =>
+          Object.keys(c.vars ?? {})
+            .sort()
+            .join(',')
+        return contexts.every((c) => names(c) === names(contexts[0]!))
+      },
+      { message: 'all contexts of a level must define the same vars' },
+    ),
   answer: templateAnswerSchema,
   solution: z.object({ steps: z.array(templateStepSchema).min(1), result: text }),
   hints: z.array(text).optional(),

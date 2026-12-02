@@ -468,3 +468,63 @@ describe('generateExercises – skill tags', () => {
     ).toThrow()
   })
 })
+
+describe('generateExercises – context vars', () => {
+  const base = {
+    id: 'demo',
+    subtopic: 'demo',
+    placements: [{ state: 'NW', schoolType: 'gymnasium', grade: 8 }],
+    checks: ['x > 0'],
+  }
+  const level = (contexts: unknown[]) => ({
+    id: 'l1',
+    difficulty: 'leicht',
+    count: 2,
+    params: { x: { min: 1, max: 5, step: 1 } },
+    contexts,
+    answer: { type: 'numeric', value: 'x' },
+    solution: {
+      steps: [{ math: '{{P}} = ({{x}}\\,|\\,0)', note: 'Punkt {{P}} ablesen.' }],
+      result: '${{P}}$',
+    },
+  })
+
+  it('makes context-specific text available in prompt and solution', () => {
+    const exercises = generateExercises({
+      ...base,
+      levels: [
+        level([
+          { id: 'a', prompt: 'Punkt {{P}} liegt bei {{x}}.', vars: { P: 'A' } },
+          { id: 'b', prompt: 'Punkt {{P}} hat x = {{x}}.', vars: { P: 'Q' } },
+        ]),
+      ],
+    })
+    expect(exercises[0]!.prompt).toMatch(/^Punkt A /)
+    expect(exercises[1]!.prompt).toMatch(/^Punkt Q /)
+    expect(exercises[1]!.solution.steps[0]).toMatchObject({ note: 'Punkt Q ablesen.' })
+    expect(exercises[1]!.solution.result).toBe('$Q$')
+  })
+
+  it('rejects contexts with different var names', () => {
+    expect(() =>
+      generateExercises({
+        ...base,
+        levels: [
+          level([
+            { id: 'a', prompt: '{{P}} {{x}}', vars: { P: 'A' } },
+            { id: 'b', prompt: '{{x}}', vars: { Q: 'B' } },
+          ]),
+        ],
+      }),
+    ).toThrow()
+  })
+
+  it('rejects a var that clashes with a param', () => {
+    expect(() =>
+      generateExercises({
+        ...base,
+        levels: [level([{ id: 'a', prompt: '{{x}}', vars: { x: 'A', P: 'B' } }])],
+      }),
+    ).toThrow(/clashes/)
+  })
+})

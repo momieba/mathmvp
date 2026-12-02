@@ -162,6 +162,12 @@ export function generateExercises(input: unknown, options: GenerateOptions = {})
       const sampled = JSON.stringify(scope)
 
       const evaluate = evaluateIn(scope)
+      for (const [name, value] of Object.entries(context.vars ?? {})) {
+        if (name in params || name in derived) {
+          throw new Error(`level "${level.id}": context var "${name}" clashes with a param/derived`)
+        }
+        scope[name] = value
+      }
       for (const [name, e] of Object.entries(derived)) scope[name] = evaluate(e)
       if (!constraints.every((c) => evaluate(c) === true)) continue
 
