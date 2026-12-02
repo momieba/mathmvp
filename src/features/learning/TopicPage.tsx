@@ -2,7 +2,7 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { AppHeader } from '@/components/layout/AppHeader'
 import { PageShell } from '@/components/layout/PageShell'
 import { Button } from '@/components/ui/button'
-import { stageLabels } from '@/features/curriculum/labels'
+import { useLessonAvailability } from '@/features/lessons/api'
 import { buttonClass } from '@/lib/buttonClass'
 import {
   useAddTopic,
@@ -14,8 +14,9 @@ import {
   useTopic,
 } from './api'
 import { ExamSection } from './exam/ExamSection'
-import { RecommendationNote } from './RecommendationNote'
-import { recommend } from './recommendations'
+import { buildLearningPath } from './path'
+import { NextCard, PathList } from './PathView'
+import { recommend, type Recommendation } from './recommendations'
 import { ScoreBar } from './ScoreBar'
 import { topicProgress } from './score'
 
@@ -36,6 +37,26 @@ export function TopicPage() {
     ...subtopicIds,
     ...[...(prerequisites.data?.values() ?? [])].flat().map((p) => p.id),
   ])
+  const lessons = useLessonAvailability(subtopicIds)
+  const path = data
+    ? buildLearningPath({
+        subtopics: data.subtopics,
+        progress: progress.data,
+        prerequisites: prerequisites.data,
+      })
+    : null
+  const recommendations = new Map<string, Recommendation>()
+  if (data && progress.data) {
+    for (const s of data.subtopics) {
+      const r = recommend({
+        subtopicId: s.id,
+        progress: progress.data,
+        prerequisites: prerequisites.data?.get(s.id) ?? [],
+        videos: videos.data,
+      })
+      if (r) recommendations.set(s.id, r)
+    }
+  }
   const added = !!data && !!myTopics.data?.some((t) => t.id === data.id)
   const total = data
     ? topicProgress(
@@ -71,61 +92,37 @@ export function TopicPage() {
             )}
           </section>
 
-          <ExamSection topicId={data.id} topicSlug={data.slug} />
+          {path && progress.data && !lessons.isPending && (
+            <NextCard
+              path={path}
+              progress={progress.data}
+              lessonIds={lessons.data}
+              examPath={`/app/thema/${data.slug}/pruefung`}
+            />
+          )}
 
           <section aria-labelledby="path-heading">
-            <h2 id="path-heading" className="text-h2 mb-4">
-              Abschnitte
+            <h2 id="path-heading" className="text-h2 mb-6">
+              Dein Lernpfad
             </h2>
-            <ol className="border-b">
-              {data.subtopics.map((s) => {
-                const p = progress.data?.get(s.id)
-                const recommendation = progress.data
-                  ? recommend({
-                      subtopicId: s.id,
-                      progress: progress.data,
-                      prerequisites: prerequisites.data?.get(s.id) ?? [],
-                      videos: videos.data,
-                    })
-                  : null
-                return (
-                  <li key={s.id} className="flex flex-col gap-2 border-t py-3">
-                    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
-                      <div className="flex min-w-0 flex-1 items-baseline gap-2">
-                        <span className="font-medium">{s.title}</span>
-                        <span className="text-muted-foreground text-fine shrink-0">
-                          {stageLabels[s.stage]}
-                        </span>
-                        <span
-                          aria-hidden="true"
-                          className="mb-1 hidden min-w-4 flex-1 self-end border-b-2 border-dotted sm:block"
-                        />
-                      </div>
-                      <ScoreBar
-                        score={p?.score ?? 0}
-                        attemptCount={p?.attemptCount ?? 0}
-                        className="sm:w-72"
-                      />
-                      <Link
-                        to={`/app/ueben/${s.slug}`}
-                        className={buttonClass({ variant: 'outline' }, 'shrink-0')}
-                      >
-                        Üben
-                      </Link>
-                    </div>
-                    {recommendation && (
-                      <RecommendationNote recommendation={recommendation} compact />
-                    )}
-                  </li>
-                )
-              })}
-            </ol>
+            {path && (
+              <PathList
+                path={path}
+                progress={progress.data}
+                lessonIds={lessons.data}
+                recommendations={recommendations}
+                exam={
+                  <ExamSection topicId={data.id} topicSlug={data.slug} ready={path.examReady} />
+                }
+              />
+            )}
           </section>
 
           <div>
             {added ? (
               <Button
                 variant="ghost"
+                className="text-muted-foreground"
                 disabled={remove.isPending}
                 onClick={() => remove.mutate(data.id, { onSuccess: () => void navigate('/app') })}
               >

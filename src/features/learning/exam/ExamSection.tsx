@@ -1,13 +1,24 @@
+import { Check } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { buttonClass } from '@/lib/buttonClass'
+import { cn } from '@/lib/utils'
 import { useExamHistory } from './api'
 import { EXAM_MINUTES, EXAM_TASKS, gradeFor, gradeLabels, percentOf } from './examGrade'
 
 const dateFormat = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
 
 /** Exam entry on the topic page: rules, start/resume, past grades. */
-export function ExamSection({ topicId, topicSlug }: { topicId: string; topicSlug: string }) {
+export function ExamSection({
+  topicId,
+  topicSlug,
+  ready = false,
+}: {
+  topicId: string
+  topicSlug: string
+  /** All sections sit well enough: highlight the exam (starting is possible at any time). */
+  ready?: boolean
+}) {
   const history = useExamHistory(topicId)
   const [now] = useState(() => Date.now())
   const open = history.data?.find(
@@ -16,7 +27,10 @@ export function ExamSection({ topicId, topicSlug }: { topicId: string; topicSlug
   const past = history.data?.filter((s) => s !== open) ?? []
 
   return (
-    <section aria-labelledby="exam-heading" className="rounded-lg border-2 p-4 sm:p-5">
+    <section
+      aria-labelledby="exam-heading"
+      className={cn('rounded-lg border-2 p-4 sm:p-5', ready && 'border-primary')}
+    >
       <h2 id="exam-heading" className="text-h2">
         Prüfung
       </h2>
@@ -24,7 +38,21 @@ export function ExamSection({ topicId, topicSlug }: { topicId: string; topicSlug
         {EXAM_TASKS} Aufgaben aus allen Abschnitten, {EXAM_MINUTES} Minuten, ohne Hinweise. Am Ende
         bekommst du eine Note und siehst die Musterlösungen.
       </p>
-      <Link to={`/app/thema/${topicSlug}/pruefung`} className={buttonClass({}, 'mt-4')}>
+      <p
+        className={cn(
+          'text-fine mt-2 flex items-center gap-1.5',
+          ready ? 'text-correct font-medium' : 'text-muted-foreground',
+        )}
+      >
+        {ready && <Check aria-hidden="true" className="size-4" strokeWidth={3} />}
+        {ready
+          ? 'Du bist so weit: Alle Abschnitte sitzen einigermaßen.'
+          : 'Starten kannst du jederzeit. Am besten klappt es, wenn alle Abschnitte einigermaßen sitzen.'}
+      </p>
+      <Link
+        to={`/app/thema/${topicSlug}/pruefung`}
+        className={buttonClass({ variant: ready ? 'default' : 'outline' }, 'mt-4')}
+      >
         {open ? 'Laufende Prüfung fortsetzen' : 'Prüfung starten'}
       </Link>
 
