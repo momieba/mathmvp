@@ -424,6 +424,7 @@ describe('presentation (tidiness)', () => {
     expect(p.system).toContain('presentation.tidy')
     expect(p.system).toContain('beeinflusst NICHT')
     expect(p.system).toContain(':(-4)') // notation rule: brackets around negative numbers
+    expect(p.system).toContain('überschrieben bzw. übermalt') // overwriting counts even once
     expect(FEEDBACK_SCHEMA.properties.presentation.required).toEqual(['tidy', 'comment'])
   })
 
