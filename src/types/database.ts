@@ -609,6 +609,39 @@ export type Database = {
           },
         ]
       }
+      subtopic_lessons: {
+        Row: {
+          content: NonNullable<Json>
+          created_at: string
+          status: Database["public"]["Enums"]["content_status"]
+          subtopic_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          content: NonNullable<Json>
+          created_at?: string
+          status?: Database["public"]["Enums"]["content_status"]
+          subtopic_id: string
+          updated_at?: string
+        }
+        Update: {
+          content?: NonNullable<Json>
+          created_at?: string
+          status?: Database["public"]["Enums"]["content_status"]
+          subtopic_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "subtopic_lessons_subtopic_id_fkey"
+            columns: ["subtopic_id"]
+            isOneToOne: true
+            referencedRelation: "subtopics"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       subtopic_placements: {
         Row: {
           grade: number
