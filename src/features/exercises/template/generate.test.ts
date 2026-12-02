@@ -505,6 +505,23 @@ describe('generateExercises – context vars', () => {
     expect(exercises[1]!.solution.result).toBe('$Q$')
   })
 
+  it('lets a level replace the template skill tags', () => {
+    const exercises = generateExercises({
+      ...base,
+      skills: [{ skill: 'vorzeichenregeln', weight: 0.5 }],
+      levels: [
+        level([{ id: 'a', prompt: 'A {{P}} {{x}}', vars: { P: 'A' } }]),
+        {
+          ...level([{ id: 'b', prompt: 'B {{P}} {{x}}', vars: { P: 'B' } }]),
+          id: 'l2',
+          skills: [],
+        },
+      ],
+    })
+    expect(exercises[0]!.skills).toEqual([{ skill: 'vorzeichenregeln', weight: 0.5 }])
+    expect(exercises[2]!.skills).toEqual([])
+  })
+
   it('rejects contexts with different var names', () => {
     expect(() =>
       generateExercises({

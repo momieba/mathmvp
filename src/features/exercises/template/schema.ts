@@ -116,6 +116,8 @@ export const templateLevelSchema = z.object({
   answer: templateAnswerSchema,
   solution: z.object({ steps: z.array(templateStepSchema).min(1), result: text }),
   hints: z.array(text).optional(),
+  /** Skill tags of this level; replaces the template-level `skills` completely (also `[]`). */
+  skills: skillTagsSchema.optional(),
 })
 
 export const exerciseTemplateSchema = z.object({
