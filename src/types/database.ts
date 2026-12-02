@@ -358,6 +358,36 @@ export type Database = {
         }
         Relationships: []
       }
+      hint_usage: {
+        Row: {
+          exercise_id: string
+          hint_index: number
+          used_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          exercise_id: string
+          hint_index: number
+          used_at?: string
+          user_id: string
+        }
+        Update: {
+          exercise_id?: string
+          hint_index?: number
+          used_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hint_usage_exercise_id_fkey"
+            columns: ["exercise_id"]
+            isOneToOne: false
+            referencedRelation: "exercises"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           created_at: string
@@ -400,6 +430,78 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      skill_events: {
+        Row: {
+          attempt_id: string | null
+          created_at: string
+          difficulty: Database["public"]["Enums"]["difficulty"] | null
+          exercise_id: string
+          id: string
+          outcome: number
+          skill_id: string | null
+          source: Database["public"]["Enums"]["skill_event_source"]
+          subtopic_id: string | null
+          user_id: string
+          weight: number
+        }
+        ComputedFields: never
+        Insert: {
+          attempt_id?: string | null
+          created_at?: string
+          difficulty?: Database["public"]["Enums"]["difficulty"] | null
+          exercise_id: string
+          id?: string
+          outcome: number
+          skill_id?: string | null
+          source: Database["public"]["Enums"]["skill_event_source"]
+          subtopic_id?: string | null
+          user_id: string
+          weight: number
+        }
+        Update: {
+          attempt_id?: string | null
+          created_at?: string
+          difficulty?: Database["public"]["Enums"]["difficulty"] | null
+          exercise_id?: string
+          id?: string
+          outcome?: number
+          skill_id?: string | null
+          source?: Database["public"]["Enums"]["skill_event_source"]
+          subtopic_id?: string | null
+          user_id?: string
+          weight?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "skill_events_attempt_id_fkey"
+            columns: ["attempt_id"]
+            isOneToOne: false
+            referencedRelation: "attempts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "skill_events_exercise_id_fkey"
+            columns: ["exercise_id"]
+            isOneToOne: false
+            referencedRelation: "exercises"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "skill_events_skill_id_fkey"
+            columns: ["skill_id"]
+            isOneToOne: false
+            referencedRelation: "skills"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "skill_events_subtopic_id_fkey"
+            columns: ["subtopic_id"]
+            isOneToOne: false
+            referencedRelation: "subtopics"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       skill_home_subtopics: {
         Row: {
@@ -744,6 +846,10 @@ export type Database = {
         Args: { p_exercise_id: string; p_index: number }
         Returns: string
       }
+      record_graded_skill_evidence: {
+        Args: { p_attempt_id: string; p_error_skills: string[] }
+        Returns: undefined
+      }
       search_topics: {
         Args: { p_query: string }
         Returns: {
@@ -800,6 +906,7 @@ export type Database = {
         | "funktionen"
         | "stochastik"
         | "allgemein"
+      skill_event_source: "practice" | "exam"
       state_code:
         | "BW"
         | "BY"
@@ -981,6 +1088,7 @@ export const Constants = {
         "stochastik",
         "allgemein",
       ],
+      skill_event_source: ["practice", "exam"],
       state_code: [
         "BW",
         "BY",
