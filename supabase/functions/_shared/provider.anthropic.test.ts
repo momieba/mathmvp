@@ -219,6 +219,34 @@ describe('gradeWithModel (anthropic)', () => {
   })
 })
 
+describe('gradeWithModel (anthropic) – skills', () => {
+  it('sends the skill enum in the structured output schema and normalises the answer', async () => {
+    const answer = {
+      ...valid,
+      steps: [{ ...valid.steps[0], verdict: 'incorrect', skill: 'vorzeichenregeln' }],
+    }
+    const { sdk, create } = fakeSdk(async () =>
+      message({ content: [{ type: 'text', text: JSON.stringify(answer) }] }),
+    )
+    const result = await gradeWithModel({
+      ...base,
+      anthropicSdk: sdk,
+      skills: ['vorzeichenregeln', 'pythagoras'],
+    })
+    expect(result.steps[0]?.skill).toBe('vorzeichenregeln')
+
+    const [params] = create.mock.calls[0] as unknown as [Params]
+    const items = params.output_config.format.schema.properties.steps.items
+    expect(items.properties.skill).toEqual({
+      type: 'string',
+      enum: ['vorzeichenregeln', 'pythagoras', 'none'],
+      description: expect.any(String),
+    })
+    expect(items.required).toContain('skill')
+    expect(items.additionalProperties).toBe(false)
+  })
+})
+
 describe('toAnthropicSchema', () => {
   it('sets additionalProperties:false on all objects without touching the input', () => {
     const input = { type: 'object', properties: { a: { type: 'object', properties: {} } } }

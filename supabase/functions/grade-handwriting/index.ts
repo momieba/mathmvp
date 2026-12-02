@@ -16,7 +16,9 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import {
   GRADABLE_TYPES,
   buildPrompt,
+  buildSkillOptions,
   detectImageMime,
+  errorSkills,
   evaluateFeedback,
   exceededLimit,
   parseLimits,
@@ -82,15 +84,67 @@ async function recordGradedAttempt(
     feedback: Record<string, unknown>
   },
 ) {
-  const { error } = await admin.from('attempts').insert({
-    user_id: args.userId,
-    exercise_id: args.exerciseId,
-    subtopic_id: args.subtopicId,
-    correct: args.correct,
-    answer: args.answer,
-    feedback: args.feedback,
-  })
-  return error
+  const { data, error } = await admin
+    .from('attempts')
+    .insert({
+      user_id: args.userId,
+      exercise_id: args.exerciseId,
+      subtopic_id: args.subtopicId,
+      correct: args.correct,
+      answer: args.answer,
+      feedback: args.feedback,
+    })
+    .select('id')
+    .single()
+  return { id: data?.id as string | undefined, error }
+}
+
+type SkillRow = {
+  id: string
+  slug: string
+  title: string
+  description: string
+  parent_id: string | null
+}
+
+/**
+ * Skills a wrong step may be assigned to: the subtopic plus the exercise's tagged basis skills and
+ * their parents (no student data). Failures only mean "no skill rule" – grading goes on.
+ */
+async function loadSkillOptions(admin: Admin, exercise: { id: string; subtopic_id: string }) {
+  const { data: subtopic } = await admin
+    .from('subtopics')
+    .select('slug, title, description')
+    .eq('id', exercise.subtopic_id)
+    .maybeSingle()
+  if (!subtopic) return []
+  const { data: tagRows, error } = await admin
+    .from('exercise_skills')
+    .select('skill_id')
+    .eq('exercise_id', exercise.id)
+  if (error) console.error('exercise_skills load failed', error.message)
+  const ids: string[] = (tagRows ?? []).map((r: { skill_id: string }) => r.skill_id)
+  let tags: { skill: SkillRow; parent: SkillRow | null }[] = []
+  if (ids.length) {
+    const { data: skills } = await admin
+      .from('skills')
+      .select('id, slug, title, description, parent_id')
+      .in('id', ids)
+    const rows = (skills ?? []) as SkillRow[]
+    const parentIds = [...new Set(rows.flatMap((r) => (r.parent_id ? [r.parent_id] : [])))]
+    const { data: parentRows } = parentIds.length
+      ? await admin
+          .from('skills')
+          .select('id, slug, title, description, parent_id')
+          .in('id', parentIds)
+      : { data: [] }
+    const parents = (parentRows ?? []) as SkillRow[]
+    tags = rows.map((r) => ({
+      skill: r,
+      parent: parents.find((p) => p.id === r.parent_id) ?? null,
+    }))
+  }
+  return buildSkillOptions(subtopic, tags)
 }
 
 Deno.serve(async (req) => {
@@ -255,12 +309,14 @@ Deno.serve(async (req) => {
   if (!solution) return json({ error: 'Zu dieser Aufgabe fehlt die Musterlösung.' }, 500)
 
   // --- ask the model ----------------------------------------------------------------------------
+  const skillOptions = await loadSkillOptions(admin, exercise)
   const prompt = buildPrompt({
     type: exercise.type,
     prompt: exercise.prompt,
     answer: solution.answer,
     solution: solution.solution,
     kind,
+    skills: skillOptions,
   })
   let feedback
   try {
@@ -273,6 +329,7 @@ Deno.serve(async (req) => {
       image: { mime, base64: image },
       anthropicSdk,
       anthropicFallbacks: Deno.env.get('ANTHROPIC_FALLBACKS') !== 'off',
+      skills: skillOptions.map((k) => k.slug),
     })
   } catch (e) {
     const err = e instanceof ProviderError ? e : null
@@ -346,7 +403,7 @@ Deno.serve(async (req) => {
     return json({ status: 'saved' })
   }
 
-  const insertError = await recordGradedAttempt(admin, {
+  const { id: attemptId, error: insertError } = await recordGradedAttempt(admin, {
     userId,
     exerciseId: exercise.id,
     subtopicId: exercise.subtopic_id,
@@ -360,8 +417,8 @@ Deno.serve(async (req) => {
       model,
     },
   })
-  if (insertError) {
-    console.error('attempt insert failed', insertError.message)
+  if (insertError || !attemptId) {
+    console.error('attempt insert failed', insertError?.message)
     return json(
       { error: 'Deine Abgabe konnte nicht gespeichert werden. Gib sie noch einmal ab.' },
       500,
@@ -369,10 +426,19 @@ Deno.serve(async (req) => {
   }
   await setOutcome('graded')
 
+  // Skill evidence (private.record_skill_evidence via RPC): named error skills of the wrong steps.
+  // A failure must not cost the student the graded answer, so it is only logged (status text only).
+  const { error: evidenceError } = await admin.rpc('record_graded_skill_evidence', {
+    p_attempt_id: attemptId,
+    p_error_skills: errorSkills(outcome.steps),
+  })
+  if (evidenceError) console.error('skill evidence failed', evidenceError.message)
+
   return json({
     status: 'graded',
     correct: outcome.correct,
-    steps: outcome.steps,
+    // skills stay invisible to students (plan decision 3): not part of the response
+    steps: outcome.steps.map(({ skill: _skill, ...step }) => step),
     final: outcome.final,
     summary: outcome.summary,
     presentation: outcome.presentation,

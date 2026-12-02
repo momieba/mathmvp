@@ -38,6 +38,25 @@ describe('gradeWithModel (gemini-developer)', () => {
     expect(url).not.toContain('test-key')
   })
 
+  it('restricts steps[].skill to the exercise skills (string enum) and normalises the answer', async () => {
+    const answer = {
+      ...valid,
+      steps: [
+        { ...valid.steps[0], verdict: 'incorrect', skill: 'bruchrechnung' },
+        { ...valid.steps[0], verdict: 'incorrect', skill: 'erfunden' },
+      ],
+    }
+    const fetchImpl = vi.fn(async () => geminiBody(answer))
+    const result = await gradeWithModel({ ...base, fetchImpl, skills: ['bruchrechnung', 'x'] })
+    expect(result.steps.map((st) => st.skill)).toEqual(['bruchrechnung', null])
+
+    const init = (fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1]
+    const sent = JSON.parse(init.body as string)
+    const skill = sent.generationConfig.responseSchema.properties.steps.items.properties.skill
+    expect(skill.type).toBe('STRING')
+    expect(skill.enum).toEqual(['bruchrechnung', 'x', 'none'])
+  })
+
   it('retries once on 429 and then succeeds', async () => {
     const fetchImpl = vi
       .fn()

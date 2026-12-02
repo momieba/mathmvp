@@ -1,13 +1,17 @@
 import {
   DEFAULT_LIMITS,
   FEEDBACK_SCHEMA,
+  buildFeedbackSchema,
   buildPrompt,
+  buildSkillOptions,
   checkNumericValue,
   detectImageMime,
+  errorSkills,
   evaluateFeedback,
   exceededLimit,
   normalizeBox,
   normalizeModelFeedback,
+  normalizeSkill,
   parseLimits,
   parseStudentNumber,
   stripDataUrl,
@@ -23,8 +27,16 @@ const feedback = (over: Partial<ModelFeedback> = {}): ModelFeedback => ({
       comment: 'Stimmt.',
       referenceStep: 1,
       box: null,
+      skill: null,
     },
-    { studentWork: '$h = 4$', verdict: 'correct', comment: 'Stimmt.', referenceStep: 2, box: null },
+    {
+      studentWork: '$h = 4$',
+      verdict: 'correct',
+      comment: 'Stimmt.',
+      referenceStep: 2,
+      box: null,
+      skill: null,
+    },
   ],
   final: { studentValue: '4 m', verdict: 'correct', comment: 'Stimmt.' },
   summary: 'Gut gerechnet.',
@@ -226,7 +238,14 @@ describe('normalizeModelFeedback', () => {
       summary: 3,
     })
     expect(r?.steps).toEqual([
-      { studentWork: 'a', verdict: 'unclear', comment: 'x', referenceStep: 2, box: null },
+      {
+        studentWork: 'a',
+        verdict: 'unclear',
+        comment: 'x',
+        referenceStep: 2,
+        box: null,
+        skill: null,
+      },
     ])
     expect(r?.final.verdict).toBe('missing')
     expect(r?.summary).toBe('')
@@ -458,5 +477,133 @@ describe('presentation (tidiness)', () => {
       { type: 'handwritten', answer: {} },
     )
     expect(out.status).toBe('unreadable')
+  })
+})
+
+describe('normalizeSkill', () => {
+  const allowed = ['bruchrechnung', 'vorzeichenregeln', 'pythagoras-hypotenuse-berechnen']
+
+  it('keeps slugs from the exercise list', () => {
+    expect(normalizeSkill('bruchrechnung', allowed)).toBe('bruchrechnung')
+    expect(normalizeSkill('  vorzeichenregeln ', allowed)).toBe('vorzeichenregeln')
+  })
+
+  it.each([
+    ['none', 'the "none" marker'],
+    ['', 'an empty string'],
+    ['potenzgesetze-anwenden', 'a slug outside the list'],
+    ['Bruchrechnung', 'a different spelling'],
+    [null, 'null'],
+    [undefined, 'missing'],
+    [7, 'a number'],
+    [['bruchrechnung'], 'an array'],
+  ])('maps %s (%s) to null', (raw, _why) => {
+    expect(normalizeSkill(raw, allowed)).toBeNull()
+  })
+
+  it('accepts nothing when the list is empty', () => {
+    expect(normalizeSkill('bruchrechnung', [])).toBeNull()
+  })
+})
+
+describe('skills in the model feedback', () => {
+  const raw = (skill: unknown, verdict = 'incorrect') => ({
+    readable: true,
+    steps: [{ studentWork: '$x$', verdict, comment: 'c', referenceStep: 1, skill }],
+    final: { studentValue: '1', verdict: 'incorrect', comment: '' },
+    summary: '',
+  })
+
+  it('normalises step skills against the allowed list', () => {
+    const ok = normalizeModelFeedback(raw('bruchrechnung'), ['bruchrechnung'])
+    expect(ok?.steps[0]?.skill).toBe('bruchrechnung')
+    expect(normalizeModelFeedback(raw('erfunden'), ['bruchrechnung'])?.steps[0]?.skill).toBeNull()
+    expect(normalizeModelFeedback(raw('bruchrechnung'))?.steps[0]?.skill).toBeNull()
+    expect(normalizeModelFeedback(raw(undefined), ['bruchrechnung'])?.steps[0]?.skill).toBeNull()
+  })
+
+  it('collects the error skills of incorrect steps only, once each', () => {
+    const step = (verdict: 'correct' | 'incorrect' | 'unclear', skill: string | null) => ({
+      studentWork: '$x$',
+      verdict,
+      comment: '',
+      referenceStep: null,
+      box: null,
+      skill,
+    })
+    expect(
+      errorSkills([
+        step('correct', 'bruchrechnung'),
+        step('incorrect', 'vorzeichenregeln'),
+        step('incorrect', null),
+        step('unclear', 'runden'),
+        step('incorrect', 'vorzeichenregeln'),
+        step('incorrect', 'bruchrechnung'),
+      ]),
+    ).toEqual(['vorzeichenregeln', 'bruchrechnung'])
+  })
+})
+
+describe('buildFeedbackSchema', () => {
+  const skillProp = (schema: ReturnType<typeof buildFeedbackSchema>) =>
+    schema.properties.steps.items.properties.skill
+
+  it('lists the exercise skills plus "none" as enum and requires the field', () => {
+    const schema = buildFeedbackSchema(['bruchrechnung', 'pythagoras', 'bruchrechnung'])
+    expect(skillProp(schema).enum).toEqual(['bruchrechnung', 'pythagoras', 'none'])
+    expect(schema.properties.steps.items.required).toContain('skill')
+  })
+
+  it('without skills only "none" remains (the enum is never empty)', () => {
+    expect(skillProp(FEEDBACK_SCHEMA).enum).toEqual(['none'])
+  })
+
+  it('does not change the rest of the schema', () => {
+    const schema = buildFeedbackSchema(['a'])
+    expect(schema.required).toEqual(['readable', 'steps', 'final', 'summary'])
+    expect(schema.properties.presentation).toBe(FEEDBACK_SCHEMA.properties.presentation)
+  })
+})
+
+describe('buildSkillOptions and the prompt', () => {
+  const row = (slug: string) => ({ slug, title: `T ${slug}`, description: `D ${slug}` })
+
+  it('lists subtopic, tagged skills and their parents without duplicates', () => {
+    const options = buildSkillOptions(row('pythagoras'), [
+      { skill: row('brueche-addieren'), parent: row('bruchrechnung') },
+      { skill: row('brueche-kuerzen'), parent: row('bruchrechnung') },
+      { skill: row('wurzeln'), parent: null },
+    ])
+    expect(options.map((o) => o.slug)).toEqual([
+      'pythagoras',
+      'brueche-addieren',
+      'brueche-kuerzen',
+      'wurzeln',
+      'bruchrechnung',
+    ])
+  })
+
+  it('untagged exercise: only the subtopic', () => {
+    expect(buildSkillOptions(row('pythagoras'), []).map((o) => o.slug)).toEqual(['pythagoras'])
+  })
+
+  const base = { type: 'numeric', prompt: 'p', answer: {}, solution: {} }
+
+  it('adds the skill rule and the skill list to the prompt', () => {
+    const { system, user } = buildPrompt({
+      ...base,
+      skills: buildSkillOptions(row('pythagoras'), [{ skill: row('wurzeln') }]),
+    })
+    expect(system).toContain(
+      'Ordne jeden falschen Schritt der Fertigkeit zu, an der er gescheitert ist',
+    )
+    expect(user).toContain('FERTIGKEITEN')
+    expect(user).toContain('wurzeln – T wurzeln: D wurzeln')
+  })
+
+  it('without skills the prompt stays as before', () => {
+    const { system, user } = buildPrompt(base)
+    expect(system).not.toContain('Fertigkeit')
+    expect(user).not.toContain('FERTIGKEITEN')
   })
 })

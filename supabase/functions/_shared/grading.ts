@@ -17,6 +17,11 @@ export type GradedStep = {
    * [ymin, xmin, ymax, xmax] normalised to 0–1000 (the app underlines it). null if unknown.
    */
   box: Box | null
+  /**
+   * Skill the step failed at (slug from the exercise's skill list: tagged basis skill, its parent
+   * or the subtopic); null = none/unknown. Only meaningful for incorrect steps.
+   */
+  skill: string | null
 }
 
 export type Box = [number, number, number, number]
@@ -51,7 +56,7 @@ export const GRADABLE_TYPES = ['numeric', 'handwritten'] as const
 
 // --- Response schema (provider neutral JSON Schema; adapters translate it) ---------------------
 
-export const FEEDBACK_SCHEMA = {
+const BASE_FEEDBACK_SCHEMA = {
   type: 'object',
   properties: {
     readable: {
@@ -140,6 +145,45 @@ export const FEEDBACK_SCHEMA = {
   required: ['readable', 'steps', 'final', 'summary'],
 } as const
 
+/** Enum value for "no skill" – provider neutral (no nullable types, which Gemini/Claude handle differently). */
+export const SKILL_NONE = 'none'
+
+/**
+ * Response schema for one exercise: `steps[].skill` is restricted to the exercise's own skill list
+ * (a handful of slugs, cheaper and more precise than the whole catalog) plus "none".
+ */
+export function buildFeedbackSchema(skillSlugs: readonly string[]) {
+  const base = BASE_FEEDBACK_SCHEMA
+  const items = base.properties.steps.items
+  return {
+    ...base,
+    properties: {
+      ...base.properties,
+      steps: {
+        ...base.properties.steps,
+        items: {
+          ...items,
+          properties: {
+            ...items.properties,
+            skill: {
+              type: 'string',
+              enum: [...new Set([...skillSlugs, SKILL_NONE])],
+              description:
+                'Incorrect steps only: the skill from the list FERTIGKEITEN the step failed at (the one whose mastery was missing); "none" if no listed skill fits or the step is not incorrect',
+            },
+          },
+          required: [...items.required, 'skill'],
+        },
+      },
+    },
+  }
+}
+
+export type FeedbackSchema = ReturnType<typeof buildFeedbackSchema>
+
+/** Schema without exercise-specific skills (only "none"). */
+export const FEEDBACK_SCHEMA = buildFeedbackSchema([])
+
 // --- Prompt -----------------------------------------------------------------------------------
 
 export type PromptInput = {
@@ -149,6 +193,31 @@ export type PromptInput = {
   solution: unknown
   /** `photo`: photographed paper instead of the drawing surface. */
   kind?: 'drawing' | 'photo'
+  /** Skills a wrong step can be assigned to (see `buildSkillOptions`). Empty: no skill rule. */
+  skills?: readonly SkillOption[]
+}
+
+/** A skill the grading model may name for a wrong step. */
+export type SkillOption = { slug: string; title: string; description: string }
+
+type SkillRow = { slug: string; title: string; description: string }
+
+/**
+ * Allowed `steps[].skill` values for an exercise: the subtopic itself plus every tagged basis skill
+ * and its parent (a coarser skill, e.g. "bruchrechnung" for "brueche-addieren-subtrahieren").
+ * No student data is involved. Order: subtopic, tags, parents; each slug once.
+ */
+export function buildSkillOptions(
+  subtopic: SkillRow,
+  tags: readonly { skill: SkillRow; parent?: SkillRow | null }[],
+): SkillOption[] {
+  const out = new Map<string, SkillOption>()
+  const add = (r: SkillRow) =>
+    out.has(r.slug) || out.set(r.slug, { slug: r.slug, title: r.title, description: r.description })
+  add(subtopic)
+  for (const t of tags) add(t.skill)
+  for (const t of tags) if (t.parent) add(t.parent)
+  return [...out.values()]
 }
 
 /** Provider neutral prompt: `system` = rules, `user` = task data. The image is added by the adapter. */
@@ -179,6 +248,11 @@ export function buildPrompt(input: PromptInput): { system: string; user: string 
         ]
       : []),
     '- Beurteile zusätzlich die Darstellung getrennt von der Mathematik (presentation): Ist die Reihenfolge der Schritte nachvollziehbar, stehen die Gleichungen untereinander, oder steht alles kreuz und quer? Setze presentation.tidy auf false, wenn (a) viel durchgestrichen, übermalt oder gekritzelt ist, ODER (a2) eine Zahl, Variable oder ein Rechenzeichen überschrieben bzw. übermalt wurde, statt es durchzustreichen und daneben neu zu schreiben (z. B. eine 6 über das x gekritzelt) – das gilt auch, wenn es nur einmal vorkommt, ODER (b) formal falsche Gleichungen bzw. Nebenrechnungen dastehen (falsche Gleichheitsketten, falscher Funktionsname, verkürzte Rechnungen), ODER (c) der rote Faden nicht erkennbar ist, ODER (d) eine mathematisch unkorrekte Schreibweise verwendet wird – vor allem eine negative Zahl direkt nach einem Rechen- oder Umformungszeichen ohne Klammer (z. B. "$| :-4$" statt "$| :(-4)$", "$3 \\cdot -2$" statt "$3 \\cdot (-2)$", "$5 - -3$" statt "$5 - (-3)$"). Gib dann in presentation.comment einen kurzen, freundlichen, konkreten Tipp in Du-Form, der die Stelle nennt (z. B. "Schreib Nebenrechnungen so, dass sie stimmen: $2 - 9 = -7$ statt $-9 = -7$." oder "Nimm $g(3)$ statt $f(3)$, wenn du Punkt und Gerade g meinst." oder "Schreib die Schritte untereinander, damit man deinen Weg verfolgen kann."). Ein einzelner sauber durchgestrichener Fehler (ein Strich, daneben neu geschrieben) ist normal: tidy = true – Überschreiben oder Übermalen dagegen nicht (siehe a2). Die Darstellung beeinflusst NICHT, ob Schritte oder das Ergebnis richtig oder falsch sind. Ist das Bild nicht lesbar (readable = false), bewertest du die Darstellung nicht.',
+    ...(input.skills?.length
+      ? [
+          '- Ordne jeden falschen Schritt der Fertigkeit zu, an der er gescheitert ist (skill): Wähle aus der Liste FERTIGKEITEN den Slug der Fertigkeit, deren Beherrschung gefehlt hat (z. B. ein Vorzeichenfehler beim Einsetzen → die Fertigkeit zu Vorzeichen, nicht das Aufgabenthema). Liegt der Fehler im Kern des Aufgabenthemas selbst, nimm das Thema. Passt keine Fertigkeit oder ist der Schritt nicht falsch: "none". Diese Zuordnung beeinflusst nicht, ob ein Schritt richtig oder falsch ist.',
+        ]
+      : []),
     '- Antworte ausschließlich im vorgegebenen JSON-Format.',
   ].join('\n')
 
@@ -190,6 +264,13 @@ export function buildPrompt(input: PromptInput): { system: string; user: string 
     `MUSTERLÖSUNG (intern, JSON):\n${JSON.stringify(input.solution)}`,
     ...(input.type === 'handwritten' && typeof expectedResult === 'string'
       ? [`ERWARTETES ERGEBNIS (intern):\n${expectedResult}`]
+      : []),
+    ...(input.skills?.length
+      ? [
+          `FERTIGKEITEN (für skill, Slug – Titel: Beschreibung; das erste ist das Aufgabenthema):\n${input.skills
+            .map((k) => `${k.slug} – ${k.title}: ${k.description}`)
+            .join('\n')}`,
+        ]
       : []),
   ].join('\n\n')
 
@@ -210,7 +291,10 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /** Validates/cleans the model output. Returns null if it does not follow the schema at all. */
-export function normalizeModelFeedback(raw: unknown): ModelFeedback | null {
+export function normalizeModelFeedback(
+  raw: unknown,
+  allowedSkills: readonly string[] = [],
+): ModelFeedback | null {
   if (!isObject(raw) || typeof raw.readable !== 'boolean') return null
 
   const steps: GradedStep[] = (Array.isArray(raw.steps) ? raw.steps : [])
@@ -226,6 +310,7 @@ export function normalizeModelFeedback(raw: unknown): ModelFeedback | null {
         comment: asText(s.comment),
         referenceStep: ref > 0 ? ref : null,
         box: normalizeBox(s.box),
+        skill: normalizeSkill(s.skill, allowedSkills),
       }
     })
     .filter((s) => s.studentWork !== '' || s.comment !== '')
@@ -254,6 +339,22 @@ export function normalizeModelFeedback(raw: unknown): ModelFeedback | null {
 export function normalizePresentation(raw: unknown): Presentation | null {
   if (!isObject(raw) || typeof raw.tidy !== 'boolean') return null
   return { tidy: raw.tidy, comment: raw.tidy ? '' : asText(raw.comment).slice(0, MAX_TIP) }
+}
+
+/** Only slugs from the exercise's own list count; "none", unknown values and non-strings → null. */
+export function normalizeSkill(raw: unknown, allowed: readonly string[]): string | null {
+  if (typeof raw !== 'string') return null
+  const slug = raw.trim()
+  return slug !== SKILL_NONE && allowed.includes(slug) ? slug : null
+}
+
+/** Distinct skills named for incorrect steps (input for the skill evidence), in step order. */
+export function errorSkills(steps: readonly GradedStep[]): string[] {
+  return [
+    ...new Set(
+      steps.flatMap((s) => (s.verdict === 'incorrect' && s.skill !== null ? [s.skill] : [])),
+    ),
+  ]
 }
 
 /** Accepts [ymin, xmin, ymax, xmax] in 0–1000 with a positive area; everything else → null. */

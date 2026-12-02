@@ -4,8 +4,9 @@
 // to implement `ProviderAdapter`.
 // The image is only forwarded in the request – it is never stored or logged here.
 import {
-  FEEDBACK_SCHEMA,
+  buildFeedbackSchema,
   normalizeModelFeedback,
+  type FeedbackSchema,
   type ImageMime,
   type ModelFeedback,
 } from './grading.ts'
@@ -15,7 +16,7 @@ export type ModelRequest = {
   user: string
   image: { mime: ImageMime; base64: string }
   /** JSON Schema (provider neutral) the answer must follow. */
-  schema: typeof FEEDBACK_SCHEMA
+  schema: FeedbackSchema
 }
 
 export type AdapterConfig = {
@@ -251,6 +252,8 @@ export type GradeWithModelInput = {
   fetchImpl?: typeof fetch
   anthropicSdk?: AnthropicSdk
   anthropicFallbacks?: boolean
+  /** Skill slugs the model may name for wrong steps (`steps[].skill`); default none. */
+  skills?: readonly string[]
 }
 
 /**
@@ -267,7 +270,7 @@ export async function gradeWithModel(input: GradeWithModelInput): Promise<ModelF
     system: input.system,
     user: input.user,
     image: input.image,
-    schema: FEEDBACK_SCHEMA,
+    schema: buildFeedbackSchema(input.skills ?? []),
   }
   const cfg: AdapterConfig = {
     apiKey: input.apiKey,
@@ -289,7 +292,7 @@ export async function gradeWithModel(input: GradeWithModelInput): Promise<ModelF
       await new Promise((r) => setTimeout(r, input.retryDelayMs ?? 1500))
       raw = await adapter(request, cfg)
     }
-    const feedback = normalizeModelFeedback(raw)
+    const feedback = normalizeModelFeedback(raw, input.skills ?? [])
     if (!feedback) throw new ProviderError('invalid_response', 'response does not match schema')
     return feedback
   } catch (e) {
