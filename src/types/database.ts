@@ -41,7 +41,7 @@ export type Database = {
     Tables: {
       attempts: {
         Row: {
-          answer: Json
+          answer: NonNullable<Json>
           correct: boolean
           created_at: string
           exercise_id: string
@@ -50,8 +50,9 @@ export type Database = {
           subtopic_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
-          answer: Json
+          answer: NonNullable<Json>
           correct: boolean
           created_at?: string
           exercise_id: string
@@ -61,7 +62,7 @@ export type Database = {
           user_id: string
         }
         Update: {
-          answer?: Json
+          answer?: NonNullable<Json>
           correct?: boolean
           created_at?: string
           exercise_id?: string
@@ -89,7 +90,7 @@ export type Database = {
       }
       exam_answers: {
         Row: {
-          answer: Json
+          answer: NonNullable<Json>
           answered_at: string
           correct: boolean
           exercise_id: string
@@ -98,8 +99,9 @@ export type Database = {
           session_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
-          answer: Json
+          answer: NonNullable<Json>
           answered_at?: string
           correct: boolean
           exercise_id: string
@@ -109,7 +111,7 @@ export type Database = {
           user_id: string
         }
         Update: {
-          answer?: Json
+          answer?: NonNullable<Json>
           answered_at?: string
           correct?: boolean
           exercise_id?: string
@@ -147,6 +149,7 @@ export type Database = {
           topic_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           deadline_at: string
           exercise_ids: string[]
@@ -187,6 +190,7 @@ export type Database = {
           school_type: Database["public"]["Enums"]["school_type"]
           state: Database["public"]["Enums"]["state_code"]
         }
+        ComputedFields: never
         Insert: {
           difficulty: Database["public"]["Enums"]["difficulty"]
           exercise_id: string
@@ -211,26 +215,61 @@ export type Database = {
           },
         ]
       }
+      exercise_skills: {
+        Row: {
+          exercise_id: string
+          skill_id: string
+          weight: number
+        }
+        ComputedFields: never
+        Insert: {
+          exercise_id: string
+          skill_id: string
+          weight: number
+        }
+        Update: {
+          exercise_id?: string
+          skill_id?: string
+          weight?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "exercise_skills_exercise_id_fkey"
+            columns: ["exercise_id"]
+            isOneToOne: false
+            referencedRelation: "exercises"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "exercise_skills_skill_id_fkey"
+            columns: ["skill_id"]
+            isOneToOne: false
+            referencedRelation: "skills"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       exercise_solutions: {
         Row: {
-          answer: Json
+          answer: NonNullable<Json>
           exercise_id: string
-          hints: Json
-          solution: Json
+          hints: NonNullable<Json>
+          solution: NonNullable<Json>
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
-          answer: Json
+          answer: NonNullable<Json>
           exercise_id: string
-          hints?: Json
-          solution: Json
+          hints?: NonNullable<Json>
+          solution: NonNullable<Json>
           updated_at?: string
         }
         Update: {
-          answer?: Json
+          answer?: NonNullable<Json>
           exercise_id?: string
-          hints?: Json
-          solution?: Json
+          hints?: NonNullable<Json>
+          solution?: NonNullable<Json>
           updated_at?: string
         }
         Relationships: [
@@ -250,7 +289,7 @@ export type Database = {
           id: string
           inspiration: string
           key: string
-          presentation: Json
+          presentation: NonNullable<Json>
           prompt: string
           published_at: string | null
           status: Database["public"]["Enums"]["content_status"]
@@ -258,13 +297,14 @@ export type Database = {
           type: Database["public"]["Enums"]["exercise_type"]
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           diagram?: Json | null
           id?: string
           inspiration: string
           key: string
-          presentation?: Json
+          presentation?: NonNullable<Json>
           prompt: string
           published_at?: string | null
           status?: Database["public"]["Enums"]["content_status"]
@@ -278,7 +318,7 @@ export type Database = {
           id?: string
           inspiration?: string
           key?: string
-          presentation?: Json
+          presentation?: NonNullable<Json>
           prompt?: string
           published_at?: string | null
           status?: Database["public"]["Enums"]["content_status"]
@@ -303,6 +343,7 @@ export type Database = {
           outcome: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -331,6 +372,7 @@ export type Database = {
           terms_accepted_at: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           display_name?: string | null
@@ -364,6 +406,7 @@ export type Database = {
           skill_id: string
           subtopic_id: string
         }
+        ComputedFields: never
         Insert: {
           skill_id: string
           subtopic_id: string
@@ -402,6 +445,7 @@ export type Database = {
           title: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           category: Database["public"]["Enums"]["skill_category"]
           created_at?: string
@@ -442,6 +486,7 @@ export type Database = {
           topic_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           added_at?: string
           topic_id: string
@@ -470,6 +515,7 @@ export type Database = {
           state: Database["public"]["Enums"]["state_code"]
           subtopic_id: string
         }
+        ComputedFields: never
         Insert: {
           grade: number
           school_type: Database["public"]["Enums"]["school_type"]
@@ -499,6 +545,7 @@ export type Database = {
           prerequisite_id: string
           subtopic_id: string
         }
+        ComputedFields: never
         Insert: {
           prerequisite_id: string
           subtopic_id: string
@@ -528,7 +575,7 @@ export type Database = {
         Row: {
           created_at: string
           description: string
-          exercise_plan: Json
+          exercise_plan: NonNullable<Json>
           id: string
           learning_goals: string[]
           slug: string
@@ -539,10 +586,11 @@ export type Database = {
           updated_at: string
           video_skip_reason: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description?: string
-          exercise_plan?: Json
+          exercise_plan?: NonNullable<Json>
           id?: string
           learning_goals?: string[]
           slug: string
@@ -556,7 +604,7 @@ export type Database = {
         Update: {
           created_at?: string
           description?: string
-          exercise_plan?: Json
+          exercise_plan?: NonNullable<Json>
           id?: string
           learning_goals?: string[]
           slug?: string
@@ -587,6 +635,7 @@ export type Database = {
           title: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description?: string
@@ -622,6 +671,7 @@ export type Database = {
           updated_at: string
           url: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           duration_seconds?: number | null
@@ -669,6 +719,7 @@ export type Database = {
           exercise_id: string | null
           subtopic_id: string | null
         }
+        ComputedFields: never
         Relationships: [
           {
             foreignKeyName: "attempts_exercise_id_fkey"

@@ -443,3 +443,28 @@ describe('generateExercises – blackboard steps (math / op / note)', () => {
     expect(() => generateExercises(bad)).toThrow()
   })
 })
+
+describe('generateExercises – skill tags', () => {
+  it('copies the template tags into every generated exercise', () => {
+    const skills = [
+      { skill: 'wurzeln', weight: 0.5 },
+      { skill: 'quadrieren', weight: 0.25 },
+    ]
+    const exercises = generateExercises({ ...pilot, skills })
+    expect(exercises.length).toBeGreaterThan(0)
+    for (const e of exercises) expect(e.skills).toEqual(skills)
+  })
+
+  it('keeps `skills: []` as a deliberate empty list and leaves untagged templates untagged', () => {
+    expect(generateExercises({ ...pilot, skills: [] }).every((e) => e.skills?.length === 0)).toBe(
+      true,
+    )
+    expect(generateExercises(pilot).every((e) => e.skills === undefined)).toBe(true)
+  })
+
+  it('rejects invalid template tags (weight, count)', () => {
+    expect(() =>
+      generateExercises({ ...pilot, skills: [{ skill: 'wurzeln', weight: 0.3 }] }),
+    ).toThrow()
+  })
+})

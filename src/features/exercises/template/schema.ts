@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { difficultySchema } from '../../content/enums'
 import { placementKeySchema, slugSchema } from '../../curriculum/schema'
+import { skillTagsSchema } from '../schema'
 
 /**
  * Exercise templates: declarative JSON from which scripts/generate-exercises.ts produces ordinary
@@ -104,6 +105,11 @@ export const exerciseTemplateSchema = z.object({
   subtopic: slugSchema,
   /** Every generated exercise gets these placements with the level's difficulty. */
   placements: z.array(placementKeySchema).min(1),
+  /**
+   * Basis-skill tags for every generated exercise: `[{ "skill": "bruchrechnung", "weight": 0.5 }]`.
+   * Variants with other skills are separate templates. Absent = untagged (until required).
+   */
+  skills: skillTagsSchema.optional(),
   params: z.record(z.string(), paramSpecSchema).default({}),
   derived: z.record(z.string(), expr).default({}),
   constraints: z.array(expr).default([]),

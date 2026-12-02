@@ -8,6 +8,8 @@ import { z } from 'zod'
 import { curriculumDraftSchema } from '../src/features/curriculum/schema'
 import { exerciseDraftFileSchema } from '../src/features/exercises/schema'
 import { skillCatalogSchema } from '../src/features/skills/schema'
+import { unknownSkillTags } from '../src/features/skills/tags'
+import { loadCatalogSlugs } from './skill-catalog'
 
 function collect(path: string): string[] {
   if (statSync(path).isDirectory()) return readdirSync(path).flatMap((f) => collect(join(path, f)))
@@ -26,6 +28,7 @@ function schemaFor(file: string) {
 const targets = process.argv.slice(2)
 const files = (targets.length ? targets : ['drafts']).flatMap(collect)
 let failed = 0
+const catalogSlugs = loadCatalogSlugs()
 
 for (const file of files) {
   const schema = schemaFor(file)
@@ -42,7 +45,19 @@ for (const file of files) {
     continue
   }
   const result = schema.safeParse(data)
-  if (result.success) console.log(`OK    ${file}`)
+  // Exercise tags must exist in the skill catalog (the schema alone cannot know it).
+  const unknownTags =
+    result.success && schema === exerciseDraftFileSchema
+      ? unknownSkillTags(
+          (result.data as z.infer<typeof exerciseDraftFileSchema>).exercises,
+          catalogSlugs,
+        )
+      : []
+  if (result.success && unknownTags.length) {
+    failed++
+    console.error(`FAIL  ${file}
+  unknown skill tags (not in drafts/skills): ${unknownTags.join(', ')}`)
+  } else if (result.success) console.log(`OK    ${file}`)
   else {
     failed++
     console.error(`FAIL  ${file}\n${z.prettifyError(result.error)}`)

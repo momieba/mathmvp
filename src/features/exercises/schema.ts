@@ -122,6 +122,25 @@ const solutionSchema = z.object({
   result: richText,
 })
 
+/**
+ * Basis-skill tag of an exercise (slug from drafts/skills/catalog.json). Weight: 1 = core of the
+ * exercise (impossible without the skill), 0.5 = essential intermediate step, 0.25 = occurs on the
+ * side. The exercise's own subtopic is implicitly the topic skill and is never tagged.
+ */
+export const SKILL_TAG_WEIGHTS = [1, 0.5, 0.25] as const
+export const MAX_SKILL_TAGS = 4
+export const skillTagSchema = z.object({
+  skill: slugSchema,
+  weight: z.union([z.literal(1), z.literal(0.5), z.literal(0.25)]),
+})
+export type SkillTag = z.infer<typeof skillTagSchema>
+
+/** At most 4 tags, each skill once. Shared by exercises and templates. */
+export const skillTagsSchema = z
+  .array(skillTagSchema)
+  .max(MAX_SKILL_TAGS)
+  .refine((tags) => new Set(tags.map((t) => t.skill)).size === tags.length, 'duplicate skill tag')
+
 const baseExerciseSchema = z.object({
   /** Stable key for upserts, e.g. "pythagoras-hypotenuse-berechnen-003". */
   key: slugSchema,
@@ -131,6 +150,11 @@ const baseExerciseSchema = z.object({
   diagram: diagramSchema.optional(),
   hints: z.array(richText).optional(),
   solution: solutionSchema,
+  /**
+   * Basis-skill tags (see `skillTagSchema`); `[]` = deliberately none. Optional only until the
+   * existing exercises are tagged – then it becomes required (docs/TODO.md).
+   */
+  skills: skillTagsSchema.optional(),
   /**
    * Copyright trail: which kind of textbook exercise served as a model and what was changed.
    * Never a verbatim copy — see .claude/agents/exercise-author.md.

@@ -190,6 +190,7 @@ export function generateExercises(input: unknown, options: GenerateOptions = {})
             ? undefined
             : renderDiagram(context.diagram, render, evaluate),
         hints: level.hints?.map(render),
+        skills: template.skills,
         solution: {
           steps: level.solution.steps
             .filter((s) => typeof s === 'string' || !s.when || evaluateWhen(s.when, evaluate))

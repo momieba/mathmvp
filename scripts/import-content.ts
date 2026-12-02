@@ -19,6 +19,8 @@ import { curriculumDraftSchema, type Topic } from '../src/features/curriculum/sc
 import { buildPresentation } from '../src/features/exercises/presentation'
 import { exerciseDraftFileSchema, type Exercise } from '../src/features/exercises/schema'
 import { skillCatalogSchema, type Skill } from '../src/features/skills/schema'
+import { unknownSkillTags } from '../src/features/skills/tags'
+import { loadCatalogSlugs } from './skill-catalog'
 import type { Database, Json } from '../src/types/database'
 
 // --- args & env ----------------------------------------------------------------------------
@@ -112,7 +114,7 @@ async function importCurriculum() {
               stage: s.stage,
               sort_order: si,
               learning_goals: s.learningGoals,
-              exercise_plan: s.exercisePlan as unknown as Json,
+              exercise_plan: s.exercisePlan as unknown as NonNullable<Json>,
               video_skip_reason: s.videoSkipReason ?? null,
             },
             { onConflict: 'slug' },
@@ -254,6 +256,17 @@ async function importExercises(file: string) {
   const exercises: Exercise[] = readJson(file, exerciseDraftFileSchema).exercises
   const status = publish ? 'published' : 'review'
   console.log(`${file}: ${exercises.length} exercises → status "${status}"`)
+  const unknownTags = unknownSkillTags(exercises, loadCatalogSlugs())
+  if (unknownTags.length)
+    throw new Error(`unknown skill tags (not in drafts/skills): ${unknownTags.join(', ')}`)
+  const tagged = exercises.filter((e) => e.skills?.length).length
+  console.log(`  skill tags: ${tagged}/${exercises.length} exercises tagged`)
+  if (dryRun) {
+    for (const e of exercises)
+      console.log(
+        `  ${e.key}: ${e.skills ? e.skills.map((t) => `${t.skill}×${t.weight}`).join(', ') || '(none, deliberate)' : '(untagged)'}`,
+      )
+  }
   if (!db) return
 
   const slugs = [...new Set(exercises.map((e) => e.subtopic))]
@@ -265,6 +278,17 @@ async function importExercises(file: string) {
   const missing = slugs.filter((s) => !subtopicId.has(s))
   if (missing.length)
     throw new Error(`unknown subtopics (import curriculum first): ${missing.join(', ')}`)
+
+  const skillId = new Map(
+    check('skill ids', await db.from('skills').select('id, slug')).map((s) => [s.slug, s.id]),
+  )
+  const notInDb = [
+    ...new Set(exercises.flatMap((e) => (e.skills ?? []).map((t) => t.skill))),
+  ].filter((s) => !skillId.has(s))
+  if (notInDb.length)
+    throw new Error(
+      `skills not in the database (import with --skills first): ${notInDb.join(', ')}`,
+    )
 
   for (const e of exercises) {
     const [row] = check(
@@ -279,7 +303,7 @@ async function importExercises(file: string) {
             status,
             prompt: e.prompt,
             diagram: (e.diagram ?? null) as Json,
-            presentation: buildPresentation(e) as Json,
+            presentation: buildPresentation(e) as NonNullable<Json>,
             inspiration: e.inspiration,
           },
           { onConflict: 'key' },
@@ -290,9 +314,9 @@ async function importExercises(file: string) {
       `solution ${e.key}`,
       await db.from('exercise_solutions').upsert({
         exercise_id: row!.id,
-        answer: e.answer as unknown as Json,
-        solution: e.solution as unknown as Json,
-        hints: (e.hints ?? []) as Json,
+        answer: e.answer as unknown as NonNullable<Json>,
+        solution: e.solution as unknown as NonNullable<Json>,
+        hints: (e.hints ?? []) as NonNullable<Json>,
       }),
     )
     check(
@@ -311,6 +335,24 @@ async function importExercises(file: string) {
         })),
       ),
     )
+    // Untagged drafts (skills absent) leave existing tags alone; `skills: []` clears them.
+    if (e.skills) {
+      check(
+        'delete exercise skills',
+        await db.from('exercise_skills').delete().eq('exercise_id', row!.id),
+      )
+      if (e.skills.length)
+        check(
+          `skills ${e.key}`,
+          await db.from('exercise_skills').insert(
+            e.skills.map((t) => ({
+              exercise_id: row!.id,
+              skill_id: skillId.get(t.skill)!,
+              weight: t.weight,
+            })),
+          ),
+        )
+    }
   }
   console.log(`${file}: imported`)
 }

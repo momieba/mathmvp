@@ -92,3 +92,43 @@ describe('solution steps', () => {
     expect(withSteps([{ note: 'a'.repeat(601) }]).success).toBe(false)
   })
 })
+
+describe('exerciseSchema – skill tags', () => {
+  const numeric = { ...base, type: 'numeric', answer: { value: 5 } }
+  const tag = (skill: string, weight: number) => ({ skill, weight })
+
+  it('accepts tags, an explicit empty list and no field at all (until required)', () => {
+    expect(
+      exerciseSchema.safeParse({ ...numeric, skills: [tag('bruchrechnung', 0.5)] }).success,
+    ).toBe(true)
+    expect(exerciseSchema.safeParse({ ...numeric, skills: [] }).success).toBe(true)
+    expect(exerciseSchema.safeParse(numeric).success).toBe(true)
+  })
+
+  it('accepts only the weights 1, 0.5 and 0.25', () => {
+    for (const w of [1, 0.5, 0.25])
+      expect(exerciseSchema.safeParse({ ...numeric, skills: [tag('wurzeln', w)] }).success).toBe(
+        true,
+      )
+    for (const w of [0, 0.3, 0.75, 2])
+      expect(exerciseSchema.safeParse({ ...numeric, skills: [tag('wurzeln', w)] }).success).toBe(
+        false,
+      )
+  })
+
+  it('allows at most 4 tags and each skill only once', () => {
+    const five = ['a', 'b', 'c', 'd', 'e'].map((s) => tag(`skill-${s}`, 1))
+    expect(exerciseSchema.safeParse({ ...numeric, skills: five.slice(0, 4) }).success).toBe(true)
+    expect(exerciseSchema.safeParse({ ...numeric, skills: five }).success).toBe(false)
+    expect(
+      exerciseSchema.safeParse({ ...numeric, skills: [tag('wurzeln', 1), tag('wurzeln', 0.5)] })
+        .success,
+    ).toBe(false)
+  })
+
+  it('rejects slugs that are not kebab-case', () => {
+    expect(
+      exerciseSchema.safeParse({ ...numeric, skills: [tag('Wurzeln ziehen', 1)] }).success,
+    ).toBe(false)
+  })
+})
