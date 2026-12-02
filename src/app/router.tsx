@@ -1,6 +1,7 @@
 import { createBrowserRouter } from 'react-router'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { RequireAuth } from '@/features/auth/RequireAuth'
+import { LessonPage } from '@/features/lessons/LessonPage'
 import { LandingPage } from '@/features/landing/LandingPage'
 import { DashboardPage } from '@/features/learning/DashboardPage'
 import { ExamPage } from '@/features/learning/exam/ExamPage'
@@ -26,6 +27,7 @@ export const router = createBrowserRouter([
           { path: '/app', element: <DashboardPage /> },
           { path: '/app/thema/:slug', element: <TopicPage /> },
           { path: '/app/thema/:slug/pruefung', element: <ExamPage /> },
+          { path: '/app/lernen/:slug', element: <LessonPage /> },
           { path: '/app/ueben/:slug', element: <PracticePage /> },
         ],
       },

@@ -237,14 +237,24 @@ function BoardSteps({ steps }: { steps: SolutionStep[] }) {
   )
 }
 
-export function Solution({ result }: { result: Pick<Result, 'solution'> }) {
+export function Solution({
+  result,
+  title = 'Musterlösung',
+  headingLevel = 2,
+}: {
+  result: Pick<Result, 'solution'>
+  /** Heading of the sheet (lesson pages: "Rechenweg"). */
+  title?: string
+  headingLevel?: 2 | 3
+}) {
   const headingId = useId()
+  const Heading = headingLevel === 3 ? 'h3' : 'h2'
   const { steps } = result.solution
   return (
     <GridPaper as="section" aria-labelledby={headingId} contentClassName="py-4">
-      <h2 id={headingId} className="text-h3">
-        Musterlösung
-      </h2>
+      <Heading id={headingId} className="text-h3">
+        {title}
+      </Heading>
       {steps.some(isBoardStep) ? (
         <BoardSteps steps={steps} />
       ) : (
