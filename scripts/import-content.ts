@@ -4,11 +4,12 @@
  * Usage:
  *   npm run content:import -- --curriculum                         # all drafts/curriculum/*.json
  *   npm run content:import -- --skills                             # all drafts/skills/*.json (after curriculum)
+ *   npm run content:import -- --lessons [--publish]                # all drafts/lessons/*.json (after curriculum)
  *   npm run content:import -- --exercises <file.json> [...] [--publish]
  *   add --dry-run to validate and print what would happen
  *
  * Exercises must have been approved (FREIGEGEBEN) by math-checker before importing.
- * Without --publish they are imported with status "review".
+ * Without --publish they are imported with status "review" (lessons: existing rows keep their status).
  * Requires VITE_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env.local (never commit the key).
  */
 import { readdirSync, readFileSync } from 'node:fs'
@@ -18,6 +19,7 @@ import { z } from 'zod'
 import { curriculumDraftSchema, type Topic } from '../src/features/curriculum/schema'
 import { buildPresentation } from '../src/features/exercises/presentation'
 import { exerciseDraftFileSchema, type Exercise } from '../src/features/exercises/schema'
+import { lessonFileProblem, lessonSchema, splitLesson } from '../src/features/lessons/schema'
 import { skillCatalogSchema, type Skill } from '../src/features/skills/schema'
 import { unknownSkillTags } from '../src/features/skills/tags'
 import { loadCatalogSlugs } from './skill-catalog'
@@ -29,9 +31,9 @@ const has = (f: string) => args.includes(f)
 const dryRun = has('--dry-run')
 const publish = has('--publish')
 const exerciseFiles = args.filter((a) => a.endsWith('.json'))
-if (!has('--curriculum') && !has('--skills') && exerciseFiles.length === 0) {
+if (!has('--curriculum') && !has('--skills') && !has('--lessons') && exerciseFiles.length === 0) {
   console.error(
-    'Usage: npm run content:import -- [--curriculum] [--skills] [--exercises <file.json> ...] [--publish] [--dry-run]',
+    'Usage: npm run content:import -- [--curriculum] [--skills] [--lessons] [--exercises <file.json> ...] [--publish] [--dry-run]',
   )
   process.exit(1)
 }
@@ -251,6 +253,55 @@ async function importSkills() {
   console.log('skills imported')
 }
 
+// --- lessons -------------------------------------------------------------------------------
+async function importLessons() {
+  const dir = join('drafts', 'lessons')
+  let names: string[] = []
+  try {
+    names = readdirSync(dir)
+      .filter((f) => f.endsWith('.json'))
+      .sort()
+  } catch {
+    // no drafts yet
+  }
+  const lessons = names.map((f) => {
+    const lesson = readJson(join(dir, f), lessonSchema)
+    const problem = lessonFileProblem(f, lesson)
+    if (problem) throw new Error(`${join(dir, f)}: ${problem}`)
+    return splitLesson(lesson)
+  })
+  const status = publish ? 'published' : 'review'
+  console.log(`lessons: ${lessons.length} files${publish ? ' → published' : ''}`)
+  if (!db || lessons.length === 0) return
+
+  const subtopicId = new Map(
+    check('subtopic ids', await db.from('subtopics').select('id, slug')).map((s) => [s.slug, s.id]),
+  )
+  const missing = lessons.filter((l) => !subtopicId.has(l.subtopic)).map((l) => l.subtopic)
+  if (missing.length)
+    throw new Error(`unknown subtopics (import curriculum first): ${missing.join(', ')}`)
+  const existing = new Map(
+    check('lessons', await db.from('subtopic_lessons').select('subtopic_id, status')).map((r) => [
+      r.subtopic_id,
+      r.status,
+    ]),
+  )
+  for (const { subtopic, content } of lessons) {
+    const id = subtopicId.get(subtopic)!
+    check(
+      `lesson ${subtopic}`,
+      await db.from('subtopic_lessons').upsert({
+        subtopic_id: id,
+        content: content as unknown as NonNullable<Json>,
+        // Without --publish a re-import must not take a published lesson offline.
+        status: publish ? status : (existing.get(id) ?? status),
+      }),
+    )
+    console.log(`  ${subtopic}: ${publish ? 'published' : (existing.get(id) ?? status)}`)
+  }
+  console.log('lessons imported')
+}
+
 // --- exercises -----------------------------------------------------------------------------
 async function importExercises(file: string) {
   const exercises: Exercise[] = readJson(file, exerciseDraftFileSchema).exercises
@@ -359,5 +410,6 @@ async function importExercises(file: string) {
 
 if (has('--curriculum')) await importCurriculum()
 if (has('--skills')) await importSkills()
+if (has('--lessons')) await importLessons()
 for (const f of exerciseFiles) await importExercises(f)
 if (dryRun) console.log('dry run – nothing written')
