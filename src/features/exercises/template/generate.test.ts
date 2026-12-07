@@ -110,6 +110,7 @@ describe('generateExercises – template errors', () => {
   const minimal = {
     id: 'demo',
     subtopic: 'demo',
+    skills: [],
     placements: [{ state: 'NW', schoolType: 'gymnasium', grade: 8 }],
     checks: ['x > 0'],
     levels: [
@@ -223,6 +224,7 @@ describe('generateExercises – numeric with fraction result', () => {
   const slope = {
     id: 'slope',
     subtopic: 'slope',
+    skills: [],
     placements: [{ state: 'NW', schoolType: 'gymnasium', grade: 8 }],
     checks: ['abs(m * dx - dy) < 1e-9'],
     levels: [
@@ -264,6 +266,7 @@ describe('generateExercises – keys stay stable when a level changes type (--fo
   const base = {
     id: 'mix',
     subtopic: 'mix',
+    skills: [],
     placements: [{ state: 'NW', schoolType: 'gymnasium', grade: 8 }],
     checks: ['a > 0'],
     levels: [
@@ -312,6 +315,7 @@ describe('generateExercises – placeholder helpers and optional steps', () => {
   const template = {
     id: 'opt',
     subtopic: 'opt',
+    skills: [],
     placements: [{ state: 'NW', schoolType: 'gymnasium', grade: 8 }],
     checks: ['k * x == r'],
     levels: [
@@ -372,6 +376,7 @@ describe('generateExercises – blackboard steps (math / op / note)', () => {
   const template = {
     id: 'nullstelle',
     subtopic: 'nullstelle',
+    skills: [],
     placements: [{ state: 'NW', schoolType: 'gymnasium', grade: 8 }],
     checks: ['m * x + b == 0'],
     levels: [
@@ -455,11 +460,12 @@ describe('generateExercises – skill tags', () => {
     for (const e of exercises) expect(e.skills).toEqual(skills)
   })
 
-  it('keeps `skills: []` as a deliberate empty list and leaves untagged templates untagged', () => {
-    expect(generateExercises({ ...pilot, skills: [] }).every((e) => e.skills?.length === 0)).toBe(
+  it('keeps `skills: []` as a deliberate empty list and rejects untagged templates', () => {
+    expect(generateExercises({ ...pilot, skills: [] }).every((e) => e.skills.length === 0)).toBe(
       true,
     )
-    expect(generateExercises(pilot).every((e) => e.skills === undefined)).toBe(true)
+    const { skills: _omit, ...untagged } = pilot
+    expect(() => generateExercises(untagged)).toThrow()
   })
 
   it('rejects invalid template tags (weight, count)', () => {
@@ -473,6 +479,7 @@ describe('generateExercises – context vars', () => {
   const base = {
     id: 'demo',
     subtopic: 'demo',
+    skills: [],
     placements: [{ state: 'NW', schoolType: 'gymnasium', grade: 8 }],
     checks: ['x > 0'],
   }

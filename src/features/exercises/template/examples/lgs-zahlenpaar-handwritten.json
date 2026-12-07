@@ -1,6 +1,10 @@
 {
   "id": "lgs-zahlenpaar-handwritten",
   "subtopic": "lgs-additionsverfahren",
+  "skills": [
+    { "skill": "aequivalenzumformungen", "weight": 0.5 },
+    { "skill": "vorzeichenregeln", "weight": 0.5 }
+  ],
   "placements": [{ "state": "NW", "schoolType": "gymnasium", "grade": 8 }],
   "params": {
     "x": { "min": -4, "max": 5, "step": 1 },

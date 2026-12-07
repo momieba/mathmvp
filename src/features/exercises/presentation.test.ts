@@ -8,6 +8,7 @@ const base = {
   prompt: 'Aufgabe',
   solution: { steps: [{ text: 'x' }], result: 'x' },
   inspiration: 'test',
+  skills: [],
 }
 
 const parse = (extra: object) => exerciseSchema.parse({ ...base, ...extra })

@@ -150,11 +150,8 @@ const baseExerciseSchema = z.object({
   diagram: diagramSchema.optional(),
   hints: z.array(richText).optional(),
   solution: solutionSchema,
-  /**
-   * Basis-skill tags (see `skillTagSchema`); `[]` = deliberately none. Optional only until the
-   * existing exercises are tagged – then it becomes required (docs/TODO.md).
-   */
-  skills: skillTagsSchema.optional(),
+  /** Basis-skill tags (see `skillTagSchema`); required, `[]` = deliberately none. */
+  skills: skillTagsSchema,
   /**
    * Copyright trail: which kind of textbook exercise served as a model and what was changed.
    * Never a verbatim copy — see .claude/agents/exercise-author.md.

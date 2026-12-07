@@ -10,6 +10,7 @@ const base = {
     result: '$c = 5$ cm',
   },
   inspiration: 'Standard-Einstiegsaufgabe zum Satz des Pythagoras; eigene Zahlen und Formulierung.',
+  skills: [],
 }
 
 describe('exerciseSchema', () => {
@@ -97,12 +98,13 @@ describe('exerciseSchema – skill tags', () => {
   const numeric = { ...base, type: 'numeric', answer: { value: 5 } }
   const tag = (skill: string, weight: number) => ({ skill, weight })
 
-  it('accepts tags, an explicit empty list and no field at all (until required)', () => {
+  it('accepts tags and an explicit empty list, rejects a missing field', () => {
     expect(
       exerciseSchema.safeParse({ ...numeric, skills: [tag('bruchrechnung', 0.5)] }).success,
     ).toBe(true)
     expect(exerciseSchema.safeParse({ ...numeric, skills: [] }).success).toBe(true)
-    expect(exerciseSchema.safeParse(numeric).success).toBe(true)
+    const { skills: _omit, ...untagged } = numeric
+    expect(exerciseSchema.safeParse(untagged).success).toBe(false)
   })
 
   it('accepts only the weights 1, 0.5 and 0.25', () => {

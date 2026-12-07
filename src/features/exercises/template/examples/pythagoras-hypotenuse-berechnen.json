@@ -1,6 +1,7 @@
 {
   "id": "pythagoras-hypotenuse-berechnen",
   "subtopic": "pythagoras-hypotenuse-berechnen",
+  "skills": [{ "skill": "quadratwurzeln-ziehen", "weight": 0.5 }],
   "placements": [
     {
       "state": "NW",
