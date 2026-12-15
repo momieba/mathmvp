@@ -35,7 +35,9 @@ import { PhotoInput } from './PhotoInput'
 import { RecommendationNote } from './RecommendationNote'
 import { recommend, wrongStreak, type Recommendation } from './recommendations'
 import { ScoreBar } from './ScoreBar'
-import { selectExercise } from './selectExercise'
+import { selectExercise, promotionBonus } from './selectExercise'
+import { useSkillModel } from '@/features/skills/api'
+import { ADAPTIVE_SELECTION_ENABLED } from '@/features/skills/config'
 
 const isHandwritten = (e: Pick<PracticeExercise, 'type'>) =>
   e.type === 'numeric' || e.type === 'handwritten'
@@ -61,6 +63,8 @@ function PracticeView({ slug }: { slug: string }) {
   const [pickedId, setPickedId] = useState<string | null>(null)
   const [results, setResults] = useState<boolean[]>([]) // this session, oldest first
   const [dismissed, setDismissed] = useState(false)
+  const skillModel = useSkillModel(ADAPTIVE_SELECTION_ENABLED)
+  const [boosted, setBoosted] = useState<boolean[]>([]) // promotion bonus of the picks, newest first
   const lesson = useLesson(slug)
   const [searchParams] = useSearchParams()
 
@@ -87,16 +91,31 @@ function PracticeView({ slug }: { slug: string }) {
       ? selectExercise(exercises.data, {
           score,
           recentIds: [...(exclude ? [exclude] : []), ...(mine?.recentExerciseIds ?? [])],
+          adaptive:
+            ADAPTIVE_SELECTION_ENABLED && skillModel.data && subtopicId
+              ? { model: skillModel.data, subtopicId, recentBoosted: boosted }
+              : undefined,
         })
       : null
+
+  // Remembers whether a pick trained a shaky skill (mix rule of the adaptive selection).
+  const noteBoost = (picked: { skills?: { skillId: string; weight: number }[] } | null) => {
+    if (ADAPTIVE_SELECTION_ENABLED && picked && skillModel.data)
+      setBoosted((b) => [promotionBonus(picked, skillModel.data) > 0, ...b].slice(0, 3))
+  }
 
   // The current exercise stays fixed until "Nächste Aufgabe" (progress refetches must not swap it).
   const current =
     exercises.data?.find((e) => e.id === pickedId) ?? (pickedId === null ? pick(null) : null)
-  if (current && pickedId === null) setPickedId(current.id)
+  if (current && pickedId === null) {
+    setPickedId(current.id)
+    noteBoost(current)
+  }
 
   function next() {
-    setPickedId(pick(current?.id ?? null)?.id ?? null)
+    const picked = pick(current?.id ?? null)
+    noteBoost(picked)
+    setPickedId(picked?.id ?? null)
     setRound((r) => r + 1)
   }
 

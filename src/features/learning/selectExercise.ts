@@ -41,7 +41,10 @@ export type AdaptiveContext = {
 const usable = (s: SkillState | undefined): s is SkillState => !!s && s.confidence >= MIN_CONFIDENCE
 
 /** Promotion bonus of a candidate: shaky basis skills it trains. */
-export function promotionBonus(c: Candidate, model: ReadonlyMap<string, SkillState>): number {
+export function promotionBonus(
+  c: Pick<Candidate, 'skills'>,
+  model: ReadonlyMap<string, SkillState>,
+): number {
   return (c.skills ?? []).reduce((sum, tag) => {
     const s = model.get(skillKey.basis(tag.skillId))
     return usable(s) && s.level === 'wackelt' ? sum + PROMOTION_BONUS * tag.weight : sum

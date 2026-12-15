@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.18"
+    PostgrestVersion: "17.1"
   }
   graphql_public: {
     Tables: {
@@ -865,6 +865,33 @@ export type Database = {
           },
           {
             foreignKeyName: "attempts_subtopic_id_fkey"
+            columns: ["subtopic_id"]
+            isOneToOne: false
+            referencedRelation: "subtopics"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      my_skill_events: {
+        Row: {
+          created_at: string | null
+          difficulty: Database["public"]["Enums"]["difficulty"] | null
+          outcome: number | null
+          skill_id: string | null
+          subtopic_id: string | null
+          weight: number | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "skill_events_skill_id_fkey"
+            columns: ["skill_id"]
+            isOneToOne: false
+            referencedRelation: "skills"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "skill_events_subtopic_id_fkey"
             columns: ["subtopic_id"]
             isOneToOne: false
             referencedRelation: "subtopics"

@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Difficulty, ExerciseType, LearningStage } from '@/features/content/enums'
 import type { Diagram, SolutionStep } from '@/features/exercises/schema'
+import { SKILL_MODEL_KEY } from '@/features/skills/api'
 import { supabase } from '@/lib/supabase'
 import { HANDWRITING_ENABLED } from './config'
 import type { SubtopicRef, VideoRef } from './recommendations'
@@ -34,6 +35,8 @@ export type PracticeExercise = {
   presentation: { unit?: string; options?: string[]; multi?: boolean }
   difficulty: Difficulty
   subtopicId?: string
+  /** Basis-skill tags (for the adaptive selection; reveal no solution). */
+  skills?: { skillId: string; weight: number }[]
 }
 
 export type SubmitResult = {
@@ -268,7 +271,7 @@ export const answerableTypes: ExerciseType[] = HANDWRITING_ENABLED
   : ['numeric', 'multiple_choice']
 
 export const EXERCISE_COLUMNS =
-  'id, subtopic_id, type, prompt, diagram, presentation, exercise_placements(difficulty)' as const
+  'id, subtopic_id, type, prompt, diagram, presentation, exercise_placements(difficulty), exercise_skills(skill_id, weight)' as const
 
 export function toPracticeExercise(e: {
   id: string
@@ -278,6 +281,7 @@ export function toPracticeExercise(e: {
   diagram: unknown
   presentation: unknown
   exercise_placements: { difficulty: Difficulty }[]
+  exercise_skills?: { skill_id: string; weight: number }[]
 }): PracticeExercise {
   return {
     id: e.id,
@@ -287,6 +291,7 @@ export function toPracticeExercise(e: {
     presentation: (e.presentation ?? {}) as PracticeExercise['presentation'],
     difficulty: e.exercise_placements[0]?.difficulty ?? 'mittel',
     subtopicId: e.subtopic_id,
+    skills: e.exercise_skills?.map((t) => ({ skillId: t.skill_id, weight: Number(t.weight) })),
   }
 }
 
@@ -322,7 +327,11 @@ export function useSubmitAnswer() {
       if (error) throw error
       return data as unknown as SubmitResult
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.progress }),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: keys.progress }),
+        qc.invalidateQueries({ queryKey: SKILL_MODEL_KEY }),
+      ]),
   })
 }
 
@@ -385,7 +394,11 @@ export function useGradeHandwriting() {
       return data!
     },
     onSuccess: (result) => {
-      if (result.status === 'graded') return qc.invalidateQueries({ queryKey: keys.progress })
+      if (result.status === 'graded')
+        return Promise.all([
+          qc.invalidateQueries({ queryKey: keys.progress }),
+          qc.invalidateQueries({ queryKey: SKILL_MODEL_KEY }),
+        ])
     },
   })
 }
