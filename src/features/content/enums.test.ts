@@ -3,6 +3,7 @@ import { schoolTypeSchema, stateSchema } from '../curriculum/schema'
 import {
   difficultySchema,
   exerciseTypeSchema,
+  helpKindSchema,
   learningStageSchema,
   skillCategorySchema,
   videoFormatSchema,
@@ -24,6 +25,7 @@ const checks: true[] = [
   true satisfies Same<DbEnums['video_format'], Values<typeof videoFormatSchema>>,
   true satisfies Same<DbEnums['video_status'], Values<typeof videoStatusSchema>>,
   true satisfies Same<DbEnums['skill_category'], Values<typeof skillCategorySchema>>,
+  true satisfies Same<DbEnums['help_kind'], Values<typeof helpKindSchema>>,
 ]
 
 describe('content enums', () => {

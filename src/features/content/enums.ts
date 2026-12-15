@@ -44,3 +44,7 @@ export const skillCategorySchema = z.enum([
   'allgemein',
 ])
 export type SkillCategory = z.infer<typeof skillCategorySchema>
+
+/** Kind of help used on an exercise (hint_usage.kind): static hint, AI hint, revealed step. */
+export const helpKindSchema = z.enum(['hint', 'ai_hint', 'step'])
+export type HelpKind = z.infer<typeof helpKindSchema>

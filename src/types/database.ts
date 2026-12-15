@@ -389,6 +389,7 @@ export type Database = {
         Row: {
           created_at: string
           id: string
+          kind: string
           outcome: string
           user_id: string
         }
@@ -396,12 +397,14 @@ export type Database = {
         Insert: {
           created_at?: string
           id?: string
+          kind?: string
           outcome?: string
           user_id: string
         }
         Update: {
           created_at?: string
           id?: string
+          kind?: string
           outcome?: string
           user_id?: string
         }
@@ -411,6 +414,7 @@ export type Database = {
         Row: {
           exercise_id: string
           hint_index: number
+          kind: Database["public"]["Enums"]["help_kind"]
           part_index: number | null
           used_at: string
           user_id: string
@@ -419,6 +423,7 @@ export type Database = {
         Insert: {
           exercise_id: string
           hint_index: number
+          kind?: Database["public"]["Enums"]["help_kind"]
           part_index?: number | null
           used_at?: string
           user_id: string
@@ -426,6 +431,7 @@ export type Database = {
         Update: {
           exercise_id?: string
           hint_index?: number
+          kind?: Database["public"]["Enums"]["help_kind"]
           part_index?: number | null
           used_at?: string
           user_id?: string
@@ -972,6 +978,10 @@ export type Database = {
         Args: { p_attempt_id: string; p_error_skills: string[] }
         Returns: undefined
       }
+      reveal_solution_step: {
+        Args: { p_exercise_id: string; p_part_index?: number; p_step: number }
+        Returns: Json
+      }
       search_topics: {
         Args: { p_query: string }
         Returns: {
@@ -1021,6 +1031,7 @@ export type Database = {
         | "ordering"
         | "handwritten"
         | "multipart"
+      help_kind: "hint" | "ai_hint" | "step"
       learning_stage: "einstieg" | "grundlagen" | "vertiefung" | "anwendung"
       school_type:
         | "gymnasium"
@@ -1202,6 +1213,7 @@ export const Constants = {
         "handwritten",
         "multipart",
       ],
+      help_kind: ["hint", "ai_hint", "step"],
       learning_stage: ["einstieg", "grundlagen", "vertiefung", "anwendung"],
       school_type: [
         "gymnasium",
