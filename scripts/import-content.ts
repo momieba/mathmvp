@@ -18,7 +18,12 @@ import { createClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { curriculumDraftSchema, type Topic } from '../src/features/curriculum/schema'
 import { buildPresentation } from '../src/features/exercises/presentation'
-import { exerciseDraftFileSchema, type Exercise } from '../src/features/exercises/schema'
+import {
+  exerciseDraftFileSchema,
+  isMultipart,
+  type Exercise,
+  type SingleExercise,
+} from '../src/features/exercises/schema'
 import { lessonFileProblem, lessonSchema, splitLesson } from '../src/features/lessons/schema'
 import { skillCatalogSchema, type Skill } from '../src/features/skills/schema'
 import { unknownSkillTags } from '../src/features/skills/tags'
@@ -304,7 +309,14 @@ async function importLessons() {
 
 // --- exercises -----------------------------------------------------------------------------
 async function importExercises(file: string) {
-  const exercises: Exercise[] = readJson(file, exerciseDraftFileSchema).exercises
+  const all: Exercise[] = readJson(file, exerciseDraftFileSchema).exercises
+  // Sub-tasks need their tables and RPCs first (docs/specs/2026-12-15-teilaufgaben.md, stage 2).
+  const multipart = all.filter(isMultipart)
+  if (multipart.length)
+    throw new Error(
+      `exercises with sub-tasks (type "multipart") cannot be imported yet: ${multipart.map((e) => e.key).join(', ')}`,
+    )
+  const exercises = all.filter((e): e is SingleExercise => !isMultipart(e))
   const status = publish ? 'published' : 'review'
   console.log(`${file}: ${exercises.length} exercises → status "${status}"`)
   const unknownTags = unknownSkillTags(exercises, loadCatalogSlugs())

@@ -88,8 +88,9 @@ const answerSchemas = {
     /** Self-check criteria shown next to the model solution. */
     rubric: z.array(richText).min(1),
   }),
-  // `satisfies` + excess-property check: exactly one answer schema per exercise type.
-} as const satisfies Record<ExerciseType, z.ZodType>
+  // `satisfies` + excess-property check: exactly one answer schema per exercise type
+  // (multipart has no answer of its own – its parts have).
+} as const satisfies Record<Exclude<ExerciseType, 'multipart'>, z.ZodType>
 
 /**
  * Solution step, three shapes (all strict, so typos in field names are caught):
@@ -159,8 +160,57 @@ const baseExerciseSchema = z.object({
   inspiration: z.string().min(1),
 })
 
-const variant = <T extends ExerciseType>(type: T) =>
+const variant = <T extends Exclude<ExerciseType, 'multipart'>>(type: T) =>
   baseExerciseSchema.extend({ type: z.literal(type), answer: answerSchemas[type] })
+
+// --- Sub-tasks (docs/specs/2026-12-15-teilaufgaben.md) ---
+
+/** Types a sub-task can have (the ones the app can answer). */
+export const PART_TYPES = ['numeric', 'multiple_choice', 'handwritten'] as const
+export const MIN_PARTS = 2
+export const MAX_PARTS = 6
+/** Assessment units (BE) per part, as in exams. */
+export const MAX_PART_POINTS = 10
+
+const partVariant = <T extends (typeof PART_TYPES)[number]>(type: T) =>
+  z.strictObject({
+    type: z.literal(type),
+    prompt: richText,
+    diagram: diagramSchema.optional(),
+    answer: answerSchemas[type],
+    solution: solutionSchema,
+    hints: z.array(richText).optional(),
+    /** Basis-skill tags of this part (required, `[]` = none); the stem has no tags of its own. */
+    skills: skillTagsSchema,
+    points: z.int().min(1).max(MAX_PART_POINTS).default(1),
+    /** Indices of earlier parts whose result this part uses (0 = a). */
+    dependsOn: z.array(z.int().nonnegative()).min(1).optional(),
+    /**
+     * numeric only: mathjs expression that computes the correct value from the student's values of
+     * the `dependsOn` parts, named by their label (`a`, `b`, …), e.g. "round(a * 1.19, 2)". Lets the
+     * server accept follow-up errors in exams. Checked against `answer.value` by `followUpProblems`.
+     */
+    followUp: z.string().min(1).optional(),
+  })
+
+export const exercisePartSchema = z.discriminatedUnion('type', [
+  partVariant('numeric'),
+  partVariant('multiple_choice'),
+  partVariant('handwritten'),
+])
+export type ExercisePart = z.infer<typeof exercisePartSchema>
+
+/** Label of a part by position: 0 → "a". Not stored, so it cannot get out of sync. */
+export const partLabel = (index: number) => String.fromCharCode(97 + index)
+
+/** Stem + parts; answer/solution/hints/skills live in the parts (strict: not on the stem). */
+const multipartSchema = baseExerciseSchema
+  .omit({ hints: true, solution: true, skills: true })
+  .extend({
+    type: z.literal('multipart'),
+    parts: z.array(exercisePartSchema).min(MIN_PARTS).max(MAX_PARTS),
+  })
+  .strict()
 
 export const exerciseSchema = z
   .discriminatedUnion('type', [
@@ -172,6 +222,7 @@ export const exerciseSchema = z
     variant('true_false'),
     variant('ordering'),
     variant('handwritten'),
+    multipartSchema,
   ])
   .superRefine((ex, ctx) => {
     const issue = (message: string, path: (string | number)[] = ['answer']) =>
@@ -181,6 +232,28 @@ export const exerciseSchema = z
       case 'multiple_choice':
         if (ex.answer.correct.some((i) => i >= ex.answer.options.length))
           issue('correct index out of range')
+        break
+      case 'multipart':
+        ex.parts.forEach((part, i) => {
+          const at = (field: string) => ['parts', i, field]
+          if (
+            part.type === 'multiple_choice' &&
+            part.answer.correct.some((c) => c >= part.answer.options.length)
+          )
+            issue('correct index out of range', at('answer'))
+          const deps = part.dependsOn ?? []
+          if (deps.some((d) => d >= i))
+            issue('dependsOn must name earlier parts only', at('dependsOn'))
+          if (new Set(deps).size !== deps.length)
+            issue('duplicate dependsOn entry', at('dependsOn'))
+          if (part.followUp !== undefined) {
+            if (part.type !== 'numeric')
+              issue('followUp is only allowed on numeric parts', at('followUp'))
+            if (deps.length === 0) issue('followUp needs dependsOn', at('followUp'))
+            if (deps.some((d) => d < i && ex.parts[d]!.type !== 'numeric'))
+              issue('followUp can only use numeric parts', at('followUp'))
+          }
+        })
         break
       case 'matching':
         if (
@@ -208,6 +281,10 @@ export const exerciseSchema = z
     })
   })
 export type Exercise = z.infer<typeof exerciseSchema>
+/** Exercise without sub-tasks (own answer/solution/hints/skills). */
+export type SingleExercise = Exclude<Exercise, { type: 'multipart' }>
+export type MultipartExercise = Extract<Exercise, { type: 'multipart' }>
+export const isMultipart = (e: Exercise): e is MultipartExercise => e.type === 'multipart'
 
 /** Output format of the exercise-author agent (drafts/exercises/*.json). */
 export const exerciseDraftFileSchema = z

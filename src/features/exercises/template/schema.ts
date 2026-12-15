@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { difficultySchema } from '../../content/enums'
 import { placementKeySchema, slugSchema } from '../../curriculum/schema'
-import { skillTagsSchema } from '../schema'
+import { MAX_PART_POINTS, MAX_PARTS, MIN_PARTS, skillTagsSchema } from '../schema'
 
 /**
  * Exercise templates: declarative JSON from which scripts/generate-exercises.ts produces ordinary
@@ -89,41 +89,77 @@ export const templateStepSchema = z.union([
 ])
 export type TemplateStep = z.infer<typeof templateStepSchema>
 
-export const templateLevelSchema = z.object({
-  id: slugSchema,
-  difficulty: difficultySchema,
-  count: z.int().min(1),
-  /** Merged over the template-level params/derived (level wins). Derived values are evaluated in key order. */
-  params: z.record(z.string(), paramSpecSchema).default({}),
-  derived: z.record(z.string(), expr).default({}),
-  /** Samples violating a constraint are discarded and redrawn. */
-  constraints: z.array(expr).default([]),
-  /** Optional dedupe key expression, e.g. "sort([a, b])" when swapped values are the same exercise. */
-  uniqueBy: expr.optional(),
-  contexts: z
-    .array(templateContextSchema)
-    .min(1)
-    .refine(
-      (contexts) => {
-        const names = (c: { vars?: Record<string, string> }) =>
-          Object.keys(c.vars ?? {})
-            .sort()
-            .join(',')
-        return contexts.every((c) => names(c) === names(contexts[0]!))
-      },
-      { message: 'all contexts of a level must define the same vars' },
-    ),
+const templateSolutionSchema = z.object({ steps: z.array(templateStepSchema).min(1), result: text })
+
+/**
+ * Sub-task of a level (docs/specs/2026-12-15-teilaufgaben.md): all parts of one exercise share the
+ * same sample (params/derived/vars); the context `prompt` is the common stem. Text fields are text
+ * templates; `followUp` is copied as is (its variables are part labels `a`, `b`, …, not parameters).
+ */
+export const templatePartSchema = z.strictObject({
+  prompt: text,
+  /** Diagram template of this part (rendered like the context diagram). */
+  diagram: z.unknown().optional(),
   answer: templateAnswerSchema,
-  solution: z.object({ steps: z.array(templateStepSchema).min(1), result: text }),
+  solution: templateSolutionSchema,
   hints: z.array(text).optional(),
-  /**
-   * Appended to the generated `inspiration` note, e.g. "Enthält bewusst eine überflüssige Angabe: …"
-   * (deliberate extra information in `anwendung` exercises).
-   */
-  inspiration: z.string().min(1).optional(),
-  /** Skill tags of this level; replaces the template-level `skills` completely (also `[]`). */
+  /** Replaces level/template `skills` for this part (also `[]`). */
   skills: skillTagsSchema.optional(),
+  points: z.int().min(1).max(MAX_PART_POINTS).optional(),
+  dependsOn: z.array(z.int().nonnegative()).min(1).optional(),
+  followUp: z.string().min(1).optional(),
 })
+export type TemplatePart = z.infer<typeof templatePartSchema>
+
+export const templateLevelSchema = z
+  .object({
+    id: slugSchema,
+    difficulty: difficultySchema,
+    count: z.int().min(1),
+    /** Merged over the template-level params/derived (level wins). Derived values are evaluated in key order. */
+    params: z.record(z.string(), paramSpecSchema).default({}),
+    derived: z.record(z.string(), expr).default({}),
+    /** Samples violating a constraint are discarded and redrawn. */
+    constraints: z.array(expr).default([]),
+    /** Optional dedupe key expression, e.g. "sort([a, b])" when swapped values are the same exercise. */
+    uniqueBy: expr.optional(),
+    contexts: z
+      .array(templateContextSchema)
+      .min(1)
+      .refine(
+        (contexts) => {
+          const names = (c: { vars?: Record<string, string> }) =>
+            Object.keys(c.vars ?? {})
+              .sort()
+              .join(',')
+          return contexts.every((c) => names(c) === names(contexts[0]!))
+        },
+        { message: 'all contexts of a level must define the same vars' },
+      ),
+    /** Single exercise: `answer` + `solution` (+ `hints`) … */
+    answer: templateAnswerSchema.optional(),
+    solution: templateSolutionSchema.optional(),
+    hints: z.array(text).optional(),
+    /** … or an exercise with sub-tasks: `parts` instead of `answer`/`solution`/`hints`. */
+    parts: z.array(templatePartSchema).min(MIN_PARTS).max(MAX_PARTS).optional(),
+    /**
+     * Appended to the generated `inspiration` note, e.g. "Enthält bewusst eine überflüssige Angabe: …"
+     * (deliberate extra information in `anwendung` exercises).
+     */
+    inspiration: z.string().min(1).optional(),
+    /** Skill tags of this level; replaces the template-level `skills` completely (also `[]`). */
+    skills: skillTagsSchema.optional(),
+  })
+  .superRefine((level, ctx) => {
+    const single =
+      level.answer !== undefined || level.solution !== undefined || level.hints !== undefined
+    if (level.parts ? single : !level.answer || !level.solution)
+      ctx.addIssue({
+        code: 'custom',
+        message: 'a level has either answer + solution (+ hints) or parts',
+        path: level.parts ? ['parts'] : ['answer'],
+      })
+  })
 
 export const exerciseTemplateSchema = z.object({
   id: slugSchema,

@@ -15,6 +15,8 @@ export const exerciseTypeSchema = z.enum([
   'true_false',
   'ordering',
   'handwritten',
+  /** Common stem with sub-tasks a), b), … (docs/specs/2026-12-15-teilaufgaben.md). */
+  'multipart',
 ])
 export type ExerciseType = z.infer<typeof exerciseTypeSchema>
 

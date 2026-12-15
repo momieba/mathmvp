@@ -949,6 +949,7 @@ export type Database = {
         | "true_false"
         | "ordering"
         | "handwritten"
+        | "multipart"
       learning_stage: "einstieg" | "grundlagen" | "vertiefung" | "anwendung"
       school_type:
         | "gymnasium"
@@ -1128,6 +1129,7 @@ export const Constants = {
         "true_false",
         "ordering",
         "handwritten",
+        "multipart",
       ],
       learning_stage: ["einstieg", "grundlagen", "vertiefung", "anwendung"],
       school_type: [

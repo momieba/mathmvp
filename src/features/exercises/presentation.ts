@@ -1,4 +1,4 @@
-import type { Exercise } from './schema'
+import type { Exercise, ExercisePart } from './schema'
 
 /**
  * What the client may see to render the answer UI – never the solution itself.
@@ -23,6 +23,28 @@ export function buildPresentation(exercise: Exercise): Record<string, unknown> {
       return { variables: exercise.answer.variables }
     case 'handwritten':
       return {}
+    case 'multipart':
+      return { parts: exercise.parts.map(partPresentation) }
+  }
+}
+
+/** Per part: text, diagram, points, dependencies and the answer UI – no answer, solution, hints or followUp. */
+function partPresentation(part: ExercisePart): Record<string, unknown> {
+  const answerUi =
+    part.type === 'numeric'
+      ? part.answer.unit
+        ? { unit: part.answer.unit }
+        : {}
+      : part.type === 'multiple_choice'
+        ? { options: part.answer.options, multi: part.answer.correct.length > 1 }
+        : {}
+  return {
+    type: part.type,
+    prompt: part.prompt,
+    ...(part.diagram && { diagram: part.diagram }),
+    points: part.points,
+    ...(part.dependsOn && { dependsOn: part.dependsOn }),
+    ...answerUi,
   }
 }
 

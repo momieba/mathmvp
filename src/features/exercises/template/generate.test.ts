@@ -1,8 +1,13 @@
 import katex from 'katex'
 import pilot from './examples/pythagoras-hypotenuse-berechnen.json'
 import lgs from './examples/lgs-zahlenpaar-handwritten.json'
-import { generateExercises } from './generate'
+import type { SingleExercise } from '../schema'
+import { generateExercises as generateAny, type GenerateOptions } from './generate'
 import { texFraction, texSigned } from './format'
+
+/** The templates in this file produce exercises without sub-tasks (multipart: own test file). */
+const generateExercises = (template: unknown, options?: GenerateOptions) =>
+  generateAny(template, options) as SingleExercise[]
 
 const MATH = /\$\$([\s\S]+?)\$\$|\$([^$]+?)\$/g
 

@@ -1,4 +1,5 @@
-import { all, create } from 'mathjs'
+import { followUpProblems } from '../followUp'
+import { createRestrictedMath } from '../mathScope'
 import { exerciseDraftFileSchema, type Exercise } from '../schema'
 import {
   renderText,
@@ -16,45 +17,28 @@ import {
   exerciseTemplateSchema,
   type ExerciseTemplate,
   type TemplateLevel,
+  type TemplatePart,
   type TemplateStep,
 } from './schema'
 
-// Restricted mathjs instance: templates may compute, but not redefine the parser or units.
-const math = create(all!, { number: 'number', matrix: 'Array' })
-const evaluateExpr = math.evaluate.bind(math)
-const blocked = () => {
-  throw new Error('function disabled in templates')
-}
-// Text helpers for placeholders (return LaTeX strings): tex(2.5) → "2{,}5", frac(8/3) → "\frac{8}{3}",
-// signed(-3) → "- 3" (for building terms like "x {{signed(b)}}"), coef(1) → "", coef(-1) → "-",
-// times(a, x) → coefficient times value without "1 \cdot", signedTerm(a, "x") → "+ 3x" / "- x".
-math.import(
-  {
-    tex: (x: number) => texNumber(x),
-    frac: (x: number) => texFraction(x),
-    signed: (x: number) => texSigned(x),
-    coef: (a: number) => texCoef(a),
-    times: (a: number, x: number) => texTimes(a, x),
-    signedTerm: (a: number, variable: string) => texSignedTerm(a, variable),
-    signedTimes: (a: number, x: number) => texSignedTimes(a, x),
-    paren: (x: number) => texParen(x),
-  },
-  { override: true },
-)
+type TemplateAnswer = NonNullable<TemplateLevel['answer']>
+type TemplateSolution = NonNullable<TemplateLevel['solution']>
 
-math.import(
-  {
-    import: blocked,
-    createUnit: blocked,
-    evaluate: blocked,
-    parse: blocked,
-    simplify: blocked,
-    derivative: blocked,
-    resolve: blocked,
-    reviver: blocked,
-  },
-  { override: true },
-)
+// Restricted mathjs instance (see mathScope.ts) plus text helpers for placeholders (return LaTeX
+// strings): tex(2.5) → "2{,}5", frac(8/3) → "\frac{8}{3}", signed(-3) → "- 3" (for building terms
+// like "x {{signed(b)}}"), coef(1) → "", coef(-1) → "-", times(a, x) → coefficient times value
+// without "1 \cdot", signedTerm(a, "x") → "+ 3x" / "- x".
+const math = createRestrictedMath({
+  tex: (x: number) => texNumber(x),
+  frac: (x: number) => texFraction(x),
+  signed: (x: number) => texSigned(x),
+  coef: (a: number) => texCoef(a),
+  times: (a: number, x: number) => texTimes(a, x),
+  signedTerm: (a: number, variable: string) => texSignedTerm(a, variable),
+  signedTimes: (a: number, x: number) => texSignedTimes(a, x),
+  paren: (x: number) => texParen(x),
+})
+const evaluateExpr = math.evaluate
 type Scope = Record<string, unknown>
 
 /** Deterministic PRNG (mulberry32) so the same seed always yields the same exercises. */
@@ -183,8 +167,10 @@ export function generateExercises(input: unknown, options: GenerateOptions = {})
       }
 
       const render = (t: string) => renderText(t, evaluate)
-      const answerPart = buildAnswer(level, evaluate, render, random)
-      if (!answerPart) continue // e.g. two multiple-choice options rendered identically → redraw
+      const body = level.parts
+        ? buildParts(level.parts, level, template, evaluate, render, random)
+        : buildSingle(level, template, evaluate, render, random)
+      if (!body) continue // e.g. two multiple-choice options rendered identically → redraw
       const prompt = render(context.prompt)
       const exercise = {
         key: `${template.subtopic}-${String(index).padStart(3, '0')}`,
@@ -195,16 +181,8 @@ export function generateExercises(input: unknown, options: GenerateOptions = {})
           context.diagram === undefined
             ? undefined
             : renderDiagram(context.diagram, render, evaluate),
-        hints: level.hints?.map(render),
-        skills: level.skills ?? template.skills,
-        solution: {
-          steps: level.solution.steps
-            .filter((s) => typeof s === 'string' || !s.when || evaluateWhen(s.when, evaluate))
-            .map((s) => renderStep(s, render)),
-          result: render(level.solution.result),
-        },
         inspiration: `Generiert aus Vorlage "${template.id}", Stufe "${level.id}", Seed ${seed}. Eigene Formulierung und Zahlen.${level.inspiration ? ` ${level.inspiration}` : ''}`,
-        ...answerPart,
+        ...body,
       }
       // Same prompt from different parameters (e.g. symmetric swap) counts as duplicate.
       if (prompts.has(prompt)) continue
@@ -218,7 +196,69 @@ export function generateExercises(input: unknown, options: GenerateOptions = {})
   }
 
   // Final validation against the regular draft schema (same as hand-written exercises).
-  return exerciseDraftFileSchema.parse({ exercises }).exercises
+  const result = exerciseDraftFileSchema.parse({ exercises }).exercises
+  // A follow-up expression that does not reproduce the part's answer is a template bug.
+  const problems = followUpProblems(result)
+  if (problems.length) throw new Error(`template followUp check failed: ${problems.join('; ')}`)
+  return result
+}
+
+type Evaluate = (e: string) => unknown
+type Render = (t: string) => string
+
+function renderSolution(solution: TemplateSolution, evaluate: Evaluate, render: Render) {
+  return {
+    steps: solution.steps
+      .filter((s) => typeof s === 'string' || !s.when || evaluateWhen(s.when, evaluate))
+      .map((s) => renderStep(s, render)),
+    result: render(solution.result),
+  }
+}
+
+/** Answer, solution, hints and skills of a single exercise; null → redraw. */
+function buildSingle(
+  level: TemplateLevel,
+  template: ExerciseTemplate,
+  evaluate: Evaluate,
+  render: Render,
+  random: () => number,
+) {
+  const answerPart = buildAnswer(level.answer!, level.id, evaluate, render, random)
+  if (!answerPart) return null
+  return {
+    hints: level.hints?.map(render),
+    skills: level.skills ?? template.skills,
+    solution: renderSolution(level.solution!, evaluate, render),
+    ...answerPart,
+  }
+}
+
+/** Sub-tasks: every part with the same sample; part `skills` replace level/template ones. */
+function buildParts(
+  parts: readonly TemplatePart[],
+  level: TemplateLevel,
+  template: ExerciseTemplate,
+  evaluate: Evaluate,
+  render: Render,
+  random: () => number,
+) {
+  const built = []
+  for (const part of parts) {
+    const answerPart = buildAnswer(part.answer, level.id, evaluate, render, random)
+    if (!answerPart) return null
+    built.push({
+      ...answerPart,
+      prompt: render(part.prompt),
+      ...(part.diagram !== undefined && { diagram: renderDiagram(part.diagram, render, evaluate) }),
+      solution: renderSolution(part.solution, evaluate, render),
+      ...(part.hints && { hints: part.hints.map(render) }),
+      skills: part.skills ?? level.skills ?? template.skills,
+      ...(part.points !== undefined && { points: part.points }),
+      ...(part.dependsOn && { dependsOn: part.dependsOn }),
+      ...(part.followUp !== undefined && { followUp: part.followUp }),
+    })
+  }
+  return { type: 'multipart' as const, parts: built }
 }
 
 /** Renders every text field of a step; optional fields stay absent (no empty strings). */
@@ -246,17 +286,17 @@ function evaluateWhen(when: string, evaluate: (e: string) => unknown): boolean {
 }
 
 function buildAnswer(
-  level: TemplateLevel,
-  evaluate: (e: string) => unknown,
-  render: (t: string) => string,
+  answer: TemplateAnswer,
+  levelId: string,
+  evaluate: Evaluate,
+  render: Render,
   random: () => number,
 ) {
-  const answer = level.answer
   if (answer.type === 'numeric') {
     const value = evaluate(answer.value)
     const tolerance = evaluate(answer.tolerance)
     if (typeof value !== 'number' || typeof tolerance !== 'number') {
-      throw new Error(`level "${level.id}": numeric answer/tolerance must evaluate to numbers`)
+      throw new Error(`level "${levelId}": numeric answer/tolerance must evaluate to numbers`)
     }
     // Strip float noise (208.07999999999998 → 208.08) before storing the reference answer.
     const clean = (n: number) => Math.round(n * 1e9) / 1e9

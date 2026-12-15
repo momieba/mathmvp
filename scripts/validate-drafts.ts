@@ -6,7 +6,8 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { z } from 'zod'
 import { curriculumDraftSchema } from '../src/features/curriculum/schema'
-import { exerciseDraftFileSchema } from '../src/features/exercises/schema'
+import { followUpProblems } from '../src/features/exercises/followUp'
+import { exerciseDraftFileSchema, isMultipart, partLabel } from '../src/features/exercises/schema'
 import { lessonFileProblem, lessonSchema, type Lesson } from '../src/features/lessons/schema'
 import { skillCatalogSchema } from '../src/features/skills/schema'
 import { unknownSkillTags } from '../src/features/skills/tags'
@@ -47,14 +48,14 @@ for (const file of files) {
     continue
   }
   const result = schema.safeParse(data)
-  // Exercise tags must exist in the skill catalog (the schema alone cannot know it).
-  const unknownTags =
+  const exercises =
     result.success && schema === exerciseDraftFileSchema
-      ? unknownSkillTags(
-          (result.data as z.infer<typeof exerciseDraftFileSchema>).exercises,
-          catalogSlugs,
-        )
+      ? (result.data as z.infer<typeof exerciseDraftFileSchema>).exercises
       : []
+  // Exercise tags must exist in the skill catalog (the schema alone cannot know it).
+  const unknownTags = unknownSkillTags(exercises, catalogSlugs)
+  // Follow-up expressions of sub-tasks must reproduce the part answers (needs mathjs → not in the schema).
+  const followUps = followUpProblems(exercises)
   const nameProblem =
     result.success && schema === lessonSchema
       ? lessonFileProblem(file, result.data as Lesson)
@@ -66,8 +67,22 @@ for (const file of files) {
     failed++
     console.error(`FAIL  ${file}
   unknown skill tags (not in drafts/skills): ${unknownTags.join(', ')}`)
-  } else if (result.success) console.log(`OK    ${file}`)
-  else {
+  } else if (result.success && followUps.length) {
+    failed++
+    console.error(`FAIL  ${file}\n  followUp: ${followUps.join('; ')}`)
+  } else if (result.success) {
+    console.log(`OK    ${file}`)
+    // Overview of exercises with sub-tasks: parts, types, points.
+    for (const e of exercises.filter(isMultipart))
+      console.log(
+        `      ${e.key}: ${e.parts.length} Teile – ${e.parts
+          .map(
+            (p, i) =>
+              `${partLabel(i)}) ${p.type} ${p.points} BE${p.dependsOn ? ` ← ${p.dependsOn.map(partLabel).join(',')}` : ''}`,
+          )
+          .join(' · ')}`,
+      )
+  } else {
     failed++
     console.error(`FAIL  ${file}\n${z.prettifyError(result.error)}`)
   }

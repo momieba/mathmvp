@@ -1,0 +1,143 @@
+{
+  "id": "rabatt-und-mehrwertsteuer-teilaufgaben",
+  "subtopic": "prozentuale-veraenderungen-kombinieren",
+  "placements": [
+    {
+      "state": "NW",
+      "schoolType": "gymnasium",
+      "grade": 8
+    }
+  ],
+  "skills": [
+    {
+      "skill": "prozentuale-veraenderung",
+      "weight": 1
+    }
+  ],
+  "checks": ["abs(E - R * 1.19) < 1e-6", "abs(R - G * q) < 1e-9"],
+  "levels": [
+    {
+      "id": "rabatt-mwst-begruendung",
+      "difficulty": "schwer",
+      "count": 4,
+      "params": {
+        "G": {
+          "values": [200, 400, 500, 600, 800, 1000]
+        },
+        "r": {
+          "values": [10, 20, 25, 30]
+        }
+      },
+      "derived": {
+        "q": "1 - r / 100",
+        "R": "G * q",
+        "E": "round(R * 1.19, 2)"
+      },
+      "constraints": ["abs(R - round(R)) < 1e-9"],
+      "contexts": [
+        {
+          "id": "fahrrad",
+          "prompt": "Ein Fahrradhändler kalkuliert für ein E-Bike einen Nettopreis von {{G}} € (ohne Mehrwertsteuer). Im Sommerschlussverkauf gibt er darauf {{r}} % Rabatt. Auf den reduzierten Nettopreis kommen anschließend 19 % Mehrwertsteuer.",
+          "vars": {
+            "ding": "das E-Bike"
+          }
+        },
+        {
+          "id": "laptop",
+          "prompt": "Ein Laptop hat einen Nettopreis von {{G}} € (ohne Mehrwertsteuer). In der Aktionswoche gibt es {{r}} % Rabatt auf den Nettopreis. Danach werden noch 19 % Mehrwertsteuer auf den reduzierten Nettopreis aufgeschlagen.",
+          "vars": {
+            "ding": "der Laptop"
+          }
+        }
+      ],
+      "parts": [
+        {
+          "prompt": "Berechne den reduzierten Nettopreis.",
+          "answer": {
+            "type": "numeric",
+            "value": "R",
+            "tolerance": "0.005",
+            "unit": "€"
+          },
+          "solution": {
+            "steps": [
+              {
+                "note": "Nach ${{r}}\\,\\%$ Rabatt bleiben ${{100 - r}}\\,\\%$ des Preises übrig – das ist der Faktor ${{q}}$."
+              },
+              {
+                "math": "{{G}} \\cdot {{q}} = {{R}}",
+                "note": "Du multiplizierst den Nettopreis mit dem Faktor."
+              }
+            ],
+            "result": "Der reduzierte Nettopreis beträgt {{R}} €."
+          },
+          "hints": ["Wie viel Prozent des Preises bleiben nach dem Rabatt übrig?"],
+          "points": 2
+        },
+        {
+          "prompt": "Berechne den Endpreis mit Mehrwertsteuer.",
+          "answer": {
+            "type": "numeric",
+            "value": "E",
+            "tolerance": "0.005",
+            "unit": "€"
+          },
+          "solution": {
+            "steps": [
+              {
+                "note": "19 % Mehrwertsteuer kommen dazu: Aus $100\\,\\%$ werden $119\\,\\%$, also der Faktor $1{,}19$."
+              },
+              {
+                "math": "{{R}} \\cdot 1{,}19 = {{E:2}}",
+                "note": "Du rechnest mit dem reduzierten Nettopreis aus a) weiter."
+              }
+            ],
+            "result": "Der Endpreis beträgt {{E:2}} €."
+          },
+          "hints": [
+            "Rechne mit deinem Ergebnis aus a) weiter. Welcher Faktor gehört zu einem Aufschlag von 19 %?"
+          ],
+          "skills": [
+            {
+              "skill": "prozentuale-veraenderung",
+              "weight": 1
+            },
+            {
+              "skill": "dezimalzahlen-rechnen",
+              "weight": 0.5
+            }
+          ],
+          "points": 2,
+          "dependsOn": [0],
+          "followUp": "round(a * 1.19, 2)"
+        },
+        {
+          "prompt": "Eine Kundin meint: „Wenn man zuerst die Mehrwertsteuer aufschlägt und danach den Rabatt abzieht, wird {{ding}} billiger.“ Hat sie recht? Begründe.",
+          "answer": {
+            "type": "handwritten",
+            "rubric": [
+              "Beide Reihenfolgen als Produkt mit Faktoren aufgeschrieben, z. B. ${{G}} \\cdot {{q}} \\cdot 1{,}19$ und ${{G}} \\cdot 1{,}19 \\cdot {{q}}$",
+              "Begründung: Beim Multiplizieren ist die Reihenfolge egal (Kommutativgesetz)",
+              "Ergebnis: Sie hat nicht recht, der Endpreis ist in beiden Fällen {{E:2}} €"
+            ]
+          },
+          "solution": {
+            "steps": [
+              {
+                "note": "Beide Veränderungen sind Multiplikationen mit einem Faktor."
+              },
+              {
+                "math": "{{G}} \\cdot {{q}} \\cdot 1{,}19 = {{G}} \\cdot 1{,}19 \\cdot {{q}}",
+                "note": "Beim Multiplizieren darfst du die Faktoren vertauschen."
+              }
+            ],
+            "result": "Die Kundin hat nicht recht: In beiden Reihenfolgen kostet {{ding}} {{E:2}} €."
+          },
+          "points": 2,
+          "dependsOn": [0, 1]
+        }
+      ],
+      "inspiration": "Beispielvorlage für Teilaufgaben (Spec 2026-12-15-teilaufgaben.md)."
+    }
+  ]
+}
