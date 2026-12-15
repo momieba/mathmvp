@@ -103,7 +103,7 @@ describe('HelpSection', () => {
 
     fireEvent.click(button('Hinweis'))
     expect(await screen.findByText('Hinweis 1')).toBeInTheDocument()
-    expect(fetchHint).toHaveBeenCalledWith('e1', 0)
+    expect(fetchHint).toHaveBeenCalledWith('e1', 0, undefined)
     fireEvent.click(button('Noch ein Hinweis'))
     expect(await screen.findByText('Keine weiteren Hinweise')).toBeInTheDocument()
     // revealing in order still works

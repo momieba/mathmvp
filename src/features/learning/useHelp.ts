@@ -73,7 +73,7 @@ export function useHelp({
     setBusy('static')
     setNotice(null)
     try {
-      const text = await fetchHint(exerciseId, staticCount)
+      const text = await fetchHint(exerciseId, staticCount, partIndex)
       if (text) setEntries((e) => [...e, { kind: 'static', number: staticCount + 1, text }])
       else setNoMoreStatic(true)
     } catch {

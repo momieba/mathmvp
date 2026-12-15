@@ -31,6 +31,7 @@ import { HandwritingNotes, ResultNote, Solution, type Result } from './Feedback'
 import { marksOf } from './feedbackText'
 import { HandwritingCanvas, sheetBarClass, type HandwritingCanvasHandle } from './HandwritingCanvas'
 import { HelpSection } from './HelpSection'
+import { MultipartExercise } from './MultipartExercise'
 import { PhotoInput } from './PhotoInput'
 import { useHelp, type HelpSource } from './useHelp'
 import { RecommendationNote } from './RecommendationNote'
@@ -186,6 +187,16 @@ function PracticeView({ slug }: { slug: string }) {
               Für diesen Abschnitt gibt es noch keine Aufgaben. Üb in der Zwischenzeit ein anderes
               Thema.
             </p>
+          ) : current.type === 'multipart' ? (
+            <MultipartExercise
+              key={`${current.id}-${round}`}
+              exercise={current}
+              onNext={next}
+              arrivedByNext={round > 0}
+              onResult={(correct) => setResults((r) => [...r, correct])}
+              recommendation={recommendation}
+              onDismissRecommendation={() => setDismissed(true)}
+            />
           ) : (
             <ExerciseCard
               key={`${current.id}-${round}`}

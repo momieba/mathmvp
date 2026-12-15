@@ -5,7 +5,7 @@ import { SKILL_MODEL_KEY } from '@/features/skills/api'
 import { supabase } from '@/lib/supabase'
 import { HANDWRITING_ENABLED } from './config'
 import type { SubtopicRef, VideoRef } from './recommendations'
-import { computeScore } from './score'
+import { computeScore, groupRuns, type AttemptRow } from './score'
 
 export type SubtopicSummary = {
   id: string
@@ -26,17 +26,33 @@ export type MyTopic = {
 
 export type SubtopicProgress = { score: number; attemptCount: number; recentExerciseIds: string[] }
 
+/** One part of a sub-task exercise as the student sees it (labels a), b), … from the position). */
+export type PartPresentation = {
+  type: 'numeric' | 'multiple_choice' | 'handwritten'
+  prompt: string
+  diagram?: Diagram
+  /** Bewertungseinheiten of the part. */
+  points: number
+  /** Indices of earlier parts whose result this part uses. */
+  dependsOn?: number[]
+  unit?: string
+  options?: string[]
+  multi?: boolean
+}
+
 /** Exercise as the student sees it (no answer/solution – those stay on the server). */
 export type PracticeExercise = {
   id: string
   type: ExerciseType
   prompt: string
   diagram: Diagram | null
-  presentation: { unit?: string; options?: string[]; multi?: boolean }
+  presentation: { unit?: string; options?: string[]; multi?: boolean; parts?: PartPresentation[] }
   difficulty: Difficulty
   subtopicId?: string
   /** Basis-skill tags (for the adaptive selection; reveal no solution). */
   skills?: { skillId: string; weight: number }[]
+  /** Sub-task exercise (selection rule: only from 40 points on). */
+  multipart?: boolean
 }
 
 export type SubmitResult = {
@@ -99,32 +115,43 @@ export function useMyTopics() {
   })
 }
 
-/** Score per subtopic, computed from the last 15 attempts (view my_recent_attempts). */
+/**
+ * Score per subtopic, computed from the last 15 goes at an exercise (view my_recent_attempts: the
+ * parts of a sub-task exercise share a run_id and count as one entry with partial credit).
+ */
 export function useProgress() {
   return useQuery({
     queryKey: keys.progress,
     queryFn: async (): Promise<Map<string, SubtopicProgress>> => {
       const { data, error } = await supabase
         .from('my_recent_attempts')
-        .select('subtopic_id, exercise_id, correct, created_at')
+        .select('subtopic_id, exercise_id, correct, created_at, run_id, weight')
         .order('created_at', { ascending: true })
       if (error) throw error
-      const bySubtopic = new Map<string, { correct: boolean; exerciseId: string }[]>()
+      const bySubtopic = new Map<string, AttemptRow[]>()
       for (const a of data) {
         if (!a.subtopic_id || !a.exercise_id || a.correct === null) continue
         const list = bySubtopic.get(a.subtopic_id) ?? []
-        list.push({ correct: a.correct, exerciseId: a.exercise_id })
+        list.push({
+          correct: a.correct,
+          exerciseId: a.exercise_id,
+          runId: a.run_id,
+          weight: Number(a.weight ?? 1),
+        })
         bySubtopic.set(a.subtopic_id, list)
       }
       return new Map(
-        [...bySubtopic].map(([id, list]) => [
-          id,
-          {
-            score: computeScore(list),
-            attemptCount: list.length,
-            recentExerciseIds: list.map((a) => a.exerciseId).reverse(),
-          },
-        ]),
+        [...bySubtopic].map(([id, rows]) => {
+          const runs = groupRuns(rows)
+          return [
+            id,
+            {
+              score: computeScore(runs),
+              attemptCount: runs.length,
+              recentExerciseIds: runs.map((a) => a.exerciseId).reverse(),
+            },
+          ]
+        }),
       )
     },
   })
@@ -270,6 +297,9 @@ export const answerableTypes: ExerciseType[] = HANDWRITING_ENABLED
   ? ['numeric', 'multiple_choice', 'handwritten']
   : ['numeric', 'multiple_choice']
 
+/** Practice also takes sub-task exercises (the exam does not yet: stage 5 of the sub-task spec). */
+export const practiceTypes: ExerciseType[] = [...answerableTypes, 'multipart']
+
 export const EXERCISE_COLUMNS =
   'id, subtopic_id, type, prompt, diagram, presentation, exercise_placements(difficulty), exercise_skills(skill_id, weight)' as const
 
@@ -291,6 +321,7 @@ export function toPracticeExercise(e: {
     presentation: (e.presentation ?? {}) as PracticeExercise['presentation'],
     difficulty: e.exercise_placements[0]?.difficulty ?? 'mittel',
     subtopicId: e.subtopic_id,
+    multipart: e.type === 'multipart',
     skills: e.exercise_skills?.map((t) => ({ skillId: t.skill_id, weight: Number(t.weight) })),
   }
 }
@@ -306,7 +337,7 @@ export function usePracticeExercises(subtopicId: string | undefined) {
         .select(EXERCISE_COLUMNS)
         .eq('subtopic_id', subtopicId!)
         .eq('status', 'published')
-        .in('type', answerableTypes)
+        .in('type', practiceTypes)
       if (error) throw error
       return data.map(toPracticeExercise)
     },
@@ -406,13 +437,52 @@ export function useGradeHandwriting() {
 export const gradingFallbackMessage =
   'Die Korrektur hat nicht geantwortet. Prüf deine Verbindung und gib deine Lösung noch einmal ab – deine Eingabe bleibt erhalten.'
 
-export async function fetchHint(exerciseId: string, index: number): Promise<string | null> {
-  const { data, error } = await supabase.rpc('get_hint', {
-    p_exercise_id: exerciseId,
-    p_index: index,
-  })
+/** Next static hint (of a part with `partIndex`); null = no more hints. Counts as help. */
+export async function fetchHint(
+  exerciseId: string,
+  index: number,
+  partIndex?: number,
+): Promise<string | null> {
+  const { data, error } =
+    partIndex === undefined
+      ? await supabase.rpc('get_hint', { p_exercise_id: exerciseId, p_index: index })
+      : await supabase.rpc('get_part_hint', {
+          p_exercise_id: exerciseId,
+          p_part: partIndex,
+          p_index: index,
+        })
   if (error) throw error
   return data
+}
+
+/**
+ * Answers one part of a sub-task exercise (`{ skipped: true }` = "Lösung zeigen", counts as wrong).
+ * `runId` groups the parts of one go at the exercise. Returns only this part's answer and solution.
+ */
+export function useSubmitPart() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (args: {
+      exerciseId: string
+      partIndex: number
+      runId: string
+      answer: { value?: string; selected?: number[]; skipped?: boolean }
+    }) => {
+      const { data, error } = await supabase.rpc('submit_part_answer', {
+        p_exercise_id: args.exerciseId,
+        p_part: args.partIndex,
+        p_answer: args.answer,
+        p_run_id: args.runId,
+      })
+      if (error) throw error
+      return data as unknown as SubmitResult
+    },
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: keys.progress }),
+        qc.invalidateQueries({ queryKey: SKILL_MODEL_KEY }),
+      ]),
+  })
 }
 
 // --- Help: "Wo hänge ich?" (step-hint) and revealing single steps ------------------------------

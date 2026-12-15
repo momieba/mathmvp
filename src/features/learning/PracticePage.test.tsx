@@ -335,7 +335,7 @@ describe('PracticePage with handwriting', () => {
       renderPage()
       fireEvent.click(helpBtn())
       expect(await within(section()).findByText(/Zeichne eine Skizze/)).toBeInTheDocument()
-      expect(fetchHint).toHaveBeenCalledWith('e1', 0)
+      expect(fetchHint).toHaveBeenCalledWith('e1', 0, undefined)
 
       fireEvent.click(screen.getByRole('button', { name: 'schreiben' }))
       fireEvent.click(helpBtn())

@@ -15,7 +15,12 @@ export type Candidate = {
   difficulty: Difficulty
   /** Basis-skill tags (only used by the adaptive selection). */
   skills?: readonly { skillId: string; weight: number }[]
+  /** Exercise with sub-tasks: only from MULTIPART_MIN_SCORE on (if there are alternatives). */
+  multipart?: boolean
 }
+
+/** Sub-task exercises are long and mostly hard: offered from this score on. */
+export const MULTIPART_MIN_SCORE = 40
 
 /**
  * Adaptive selection (stage 6 of docs/specs/2026-11-25-skill-modell-und-wiederholung.md).
@@ -81,6 +86,10 @@ export function selectExercise<T extends Candidate>(
     adaptive?: AdaptiveContext
   },
 ): T | null {
+  if (opts.score < MULTIPART_MIN_SCORE) {
+    const single = candidates.filter((c) => !c.multipart)
+    if (single.length > 0) candidates = single
+  }
   if (candidates.length === 0) return null
   const random = opts.random ?? Math.random
   const recent = new Set(opts.recentIds.slice(0, Math.min(5, candidates.length - 1)))

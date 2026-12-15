@@ -48,6 +48,25 @@ describe('selectExercise', () => {
   })
 })
 
+describe('sub-task exercises', () => {
+  const multi = { id: 'mp', difficulty: 'leicht' as const, multipart: true }
+  it('are only offered from 40 points on while there are alternatives', () => {
+    for (const r of [0, 0.5, 0.99]) {
+      expect(
+        selectExercise([multi, ex('l1', 'leicht')], { score: 39, recentIds: [], random: () => r })
+          ?.id,
+      ).toBe('l1')
+    }
+    expect(selectExercise([multi], { score: 0, recentIds: [] })?.id).toBe('mp')
+    expect(
+      selectExercise([{ ...multi, difficulty: 'mittel' as const }, ex('l1', 'leicht')], {
+        score: 50,
+        recentIds: [],
+      })?.id,
+    ).toBe('mp')
+  })
+})
+
 describe('adaptive selection', () => {
   const state = (theta: number, n = 10): SkillState => ({
     theta,

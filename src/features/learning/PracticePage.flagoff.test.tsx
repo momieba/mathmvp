@@ -67,6 +67,6 @@ describe('HANDWRITING_ENABLED = false', () => {
     )
     renderHook(() => usePracticeExercises('s1'), { wrapper })
     await waitFor(() => expect(inCalls.length).toBeGreaterThan(0))
-    expect(inCalls[0]).toEqual(['type', ['numeric', 'multiple_choice']])
+    expect(inCalls[0]).toEqual(['type', ['numeric', 'multiple_choice', 'multipart']])
   })
 })
