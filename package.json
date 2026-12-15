@@ -18,7 +18,8 @@
     "db:new": "supabase migration new",
     "drafts:validate": "tsx scripts/validate-drafts.ts",
     "exercises:generate": "tsx scripts/generate-exercises.ts",
-    "content:import": "tsx scripts/import-content.ts"
+    "content:import": "tsx scripts/import-content.ts",
+    "skills:report": "tsx scripts/skills-report.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
