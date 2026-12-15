@@ -178,7 +178,7 @@ const noteClass = 'casual text-primary text-ui leading-snug'
  * `=`), the operation behind a vertical bar, a handwritten note beside the line (below it on small
  * screens). DOM order = reading order: equation, operation, note.
  */
-function BoardSteps({ steps }: { steps: SolutionStep[] }) {
+export function BoardSteps({ steps }: { steps: SolutionStep[] }) {
   return (
     <ol className="mt-3 grid grid-cols-[auto_auto_minmax(0,1fr)] gap-x-3 gap-y-2 overflow-x-auto pb-1 md:grid-cols-[auto_auto_auto_minmax(14rem,1fr)] md:gap-x-4">
       {steps.map((step, i) => {

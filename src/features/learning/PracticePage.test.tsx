@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import type { HandwritingResult, PracticeExercise } from './api'
 import { decodeErrorMessage, ImageError, prepareImage } from './image'
-import { fetchHint } from './api'
+import { fetchHint, requestStepHint } from './api'
 import { PracticePage } from './PracticePage'
 
 let exercise: PracticeExercise
@@ -20,6 +20,8 @@ vi.mock('./api', () => ({
   useSubmitAnswer: () => ({ mutate: vi.fn(), isPending: false, data: submitData, error: null }),
   useGradeHandwriting: () => ({ ...gradeState, mutate, reset }),
   fetchHint: vi.fn(),
+  requestStepHint: vi.fn(),
+  revealSolutionStep: vi.fn(),
   usePrerequisites: () => ({ data: new Map() }),
   usePublishedVideos: () => ({ data: new Map() }),
 }))
@@ -125,6 +127,7 @@ beforeEach(() => {
   mutate.mockClear()
   reset.mockClear()
   vi.mocked(fetchHint).mockReset()
+  vi.mocked(requestStepHint).mockReset()
   submitData = undefined
 })
 
@@ -307,66 +310,69 @@ describe('PracticePage with handwriting', () => {
     expect(submit).toHaveAttribute('type', 'submit')
   })
 
-  describe('hints', () => {
-    const hintBtn = () => screen.getByRole('button', { name: 'Hinweis anzeigen' })
+  describe('help', () => {
+    const helpBtn = () => screen.getByRole('button', { name: 'Hilfe: Wo hänge ich?' })
+    const section = () => screen.getByRole('region', { name: 'Hilfe' })
 
-    it('puts the hint button next to the submit button in the tool bar, once', () => {
+    it('puts the compact help button next to the submit button and the help below the task', () => {
       renderPage()
-      expect(screen.getAllByRole('button', { name: 'Hinweis anzeigen' })).toHaveLength(1)
+      expect(screen.getAllByRole('button', { name: 'Hilfe: Wo hänge ich?' })).toHaveLength(1)
       expect(
         within(screen.getByRole('group', { name: 'Zeichenwerkzeuge' })).getByRole('button', {
-          name: 'Hinweis anzeigen',
+          name: 'Hilfe: Wo hänge ich?',
         }),
-      ).toBe(hintBtn())
-      expect(hintBtn()).toBeEnabled()
+      ).toBe(helpBtn())
+      const task = screen.getByRole('region', { name: /Aufgabe/ })
+      expect(task).toContainElement(section())
+      // empty sheet: only the static hint
+      expect(within(section()).getByRole('button', { name: 'Hinweis' })).toBeEnabled()
+      expect(within(section()).queryByRole('button', { name: 'Wo hänge ich?' })).toBeNull()
     })
 
-    it('opens the hints in a panel, can close and reopen it and asks for more', async () => {
+    it('asks the AI once there is ink, a static hint without', async () => {
       vi.mocked(fetchHint).mockResolvedValueOnce('Zeichne eine Skizze.')
-      vi.mocked(fetchHint).mockResolvedValueOnce('Nutze $a^2+b^2$.')
-      vi.mocked(fetchHint).mockResolvedValueOnce(null)
+      vi.mocked(requestStepHint).mockResolvedValueOnce({ status: 'finished' })
       renderPage()
-      fireEvent.click(hintBtn())
-      const panel = await screen.findByRole('region', { name: 'Hinweise' })
-      expect(panel).toHaveTextContent('Hinweis 1: Zeichne eine Skizze.')
-      expect(hintBtn()).toHaveAttribute('aria-expanded', 'true')
+      fireEvent.click(helpBtn())
+      expect(await within(section()).findByText(/Zeichne eine Skizze/)).toBeInTheDocument()
+      expect(fetchHint).toHaveBeenCalledWith('e1', 0)
 
-      fireEvent.click(within(panel).getByRole('button', { name: 'Noch ein Hinweis' }))
-      await waitFor(() => expect(panel).toHaveTextContent('Hinweis 2:'))
-
-      fireEvent.click(screen.getByRole('button', { name: 'Hinweise schließen' }))
-      expect(screen.queryByRole('region', { name: 'Hinweise' })).not.toBeInTheDocument()
-      fireEvent.click(hintBtn()) // reopens without asking for a new hint
-      expect(fetchHint).toHaveBeenCalledTimes(2)
-      const again = await screen.findByRole('region', { name: 'Hinweise' })
-      expect(again).toHaveTextContent('Hinweis 1:')
-      expect(again).toHaveTextContent('Hinweis 2:')
-
-      fireEvent.click(within(again).getByRole('button', { name: 'Noch ein Hinweis' }))
-      expect(await within(again).findByText('Keine weiteren Hinweise')).toBeInTheDocument()
-      expect(within(again).queryByRole('button', { name: 'Noch ein Hinweis' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'schreiben' }))
+      fireEvent.click(helpBtn())
+      await waitFor(() =>
+        expect(requestStepHint).toHaveBeenCalledWith({
+          exerciseId: 'e1',
+          image: 'data:image/png;base64,AAAA',
+          kind: 'drawing',
+          previousHints: [],
+        }),
+      )
+      expect(await within(section()).findByText(/Sieht fertig aus/)).toBeInTheDocument()
     })
 
-    it('keeps the hint button in the bar of its own for photos and drops it after the result', () => {
+    it('drops the help after the result and keeps it for multiple choice without AI', () => {
+      gradeState = { isPending: false, error: null, data: gradedResult }
       const { unmount } = renderPageWithUnmount()
-      fireEvent.click(screen.getByRole('tab', { name: 'Foto' }))
-      expect(
-        within(screen.getByRole('group', { name: 'Abgeben' })).getByRole('button', {
-          name: 'Hinweis anzeigen',
-        }),
-      ).toBeEnabled()
+      expect(screen.queryByRole('button', { name: 'Hilfe: Wo hänge ich?' })).toBeNull()
+      expect(screen.queryByRole('region', { name: 'Hilfe' })).toBeNull()
       unmount()
 
-      gradeState = { isPending: false, error: null, data: gradedResult }
-      renderPage()
-      expect(screen.queryByRole('button', { name: 'Hinweis anzeigen' })).not.toBeInTheDocument()
-    })
-
-    it('leaves multiple choice with its own hint button', () => {
+      gradeState = { isPending: false, error: null }
       exercise = { ...numeric, type: 'multiple_choice', presentation: { options: ['3', '5'] } }
       renderPage()
       expect(screen.getAllByRole('button', { name: 'Hinweis' })).toHaveLength(1)
-      expect(screen.queryByRole('button', { name: 'Hinweis anzeigen' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Hilfe: Wo hänge ich?' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Wo hänge ich?' })).toBeNull()
+    })
+
+    it('keeps the help button in the bar of its own for photos', () => {
+      renderPage()
+      fireEvent.click(screen.getByRole('tab', { name: 'Foto' }))
+      expect(
+        within(screen.getByRole('group', { name: 'Abgeben' })).getByRole('button', {
+          name: 'Hilfe: Wo hänge ich?',
+        }),
+      ).toBeEnabled()
     })
 
     describe('with the correction margin beside the sheet (lg)', () => {
@@ -380,17 +386,10 @@ describe('PracticePage with handwriting', () => {
       })
       afterEach(() => vi.unstubAllGlobals())
 
-      it('shows the button once in the margin and the panel above it', async () => {
-        vi.mocked(fetchHint).mockResolvedValueOnce('Skizze.')
+      it('shows the help button once, in the margin', () => {
         renderPage()
-        expect(screen.getAllByRole('button', { name: 'Hinweis anzeigen' })).toHaveLength(1)
-        fireEvent.click(hintBtn())
-        const panel = await screen.findByRole('region', { name: 'Hinweise' })
-        expect(screen.getByRole('region', { name: 'Antwortbereich' })).toContainElement(panel)
-        expect(
-          panel.compareDocumentPosition(screen.getByRole('button', { name: 'Lösung abgeben' })) &
-            Node.DOCUMENT_POSITION_FOLLOWING,
-        ).toBeTruthy()
+        expect(screen.getAllByRole('button', { name: 'Hilfe: Wo hänge ich?' })).toHaveLength(1)
+        expect(screen.getByRole('region', { name: 'Antwortbereich' })).toContainElement(helpBtn())
       })
     })
   })

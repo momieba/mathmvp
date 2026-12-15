@@ -414,3 +414,75 @@ export async function fetchHint(exerciseId: string, index: number): Promise<stri
   if (error) throw error
   return data
 }
+
+// --- Help: "Wo hänge ich?" (step-hint) and revealing single steps ------------------------------
+
+/** Response of the step-hint Edge Function (never contains solution content). */
+export type StepHintResult =
+  | {
+      status: 'hint'
+      /** Number of the revealable step (1-based, "Schritt n anzeigen"). */
+      targetStep: number
+      /** Raw index in solution.steps for revealSolutionStep. */
+      revealIndex: number
+      onReferencePath: boolean
+      lastStep: { verdict: StepVerdict; comment: string; box: GradedStep['box'] } | null
+      hint: string
+    }
+  | { status: 'finished' }
+  | { status: 'no_work' }
+  | { status: 'unreadable'; reason: UnreadableReason }
+
+const STEP_HINT_TIMEOUT_MS = 30_000
+
+export const stepHintFallbackMessage =
+  'Die Hilfe hat nicht geantwortet. Nimm so lange die normalen Hinweise.'
+
+/**
+ * Asks the step-hint Edge Function about the unfinished working. Plain function (no mutation):
+ * the image must not stay in a cache. Throws an Error with a user-facing message.
+ */
+export async function requestStepHint(args: {
+  exerciseId: string
+  image: string
+  kind: 'drawing' | 'photo'
+  partIndex?: number
+  previousHints: string[]
+}): Promise<StepHintResult> {
+  const { data, error } = await supabase.functions.invoke<StepHintResult>('step-hint', {
+    body: args,
+    timeout: STEP_HINT_TIMEOUT_MS,
+  })
+  if (error) {
+    const ctx = (error as { context?: Response }).context
+    const message = ctx
+      ? ((await ctx.json().catch(() => null)) as { error?: string } | null)?.error
+      : null
+    throw new Error(message ?? stepHintFallbackMessage)
+  }
+  return data!
+}
+
+export type RevealedStep = {
+  /** Raw index of the revealed step (preceding notes come with it). */
+  index: number
+  steps: SolutionStep[]
+  /** The last revealable step: the result comes with it. */
+  last: boolean
+  result?: string
+}
+
+/** Reveals one step of the model solution (counts as help); null if not possible (e.g. exam). */
+export async function revealSolutionStep(
+  exerciseId: string,
+  step: number,
+  partIndex?: number,
+): Promise<RevealedStep | null> {
+  const { data, error } = await supabase.rpc('reveal_solution_step', {
+    p_exercise_id: exerciseId,
+    p_step: step,
+    ...(partIndex !== undefined && { p_part_index: partIndex }),
+  })
+  if (error) throw error
+  return (data as unknown as RevealedStep | null) ?? null
+}
