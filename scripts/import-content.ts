@@ -18,11 +18,13 @@ import { createClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { curriculumDraftSchema, type Topic } from '../src/features/curriculum/schema'
 import { buildPresentation } from '../src/features/exercises/presentation'
+import { followUpProblems } from '../src/features/exercises/followUp'
 import {
   exerciseDraftFileSchema,
   isMultipart,
+  partLabel,
   type Exercise,
-  type SingleExercise,
+  type SkillTag,
 } from '../src/features/exercises/schema'
 import { lessonFileProblem, lessonSchema, splitLesson } from '../src/features/lessons/schema'
 import { skillCatalogSchema, type Skill } from '../src/features/skills/schema'
@@ -308,27 +310,40 @@ async function importLessons() {
 }
 
 // --- exercises -----------------------------------------------------------------------------
+/** Tags of an exercise; for sub-tasks the union of the part tags (highest weight per skill). */
+function tagsOf(e: Exercise): SkillTag[] {
+  if (!isMultipart(e)) return e.skills ?? []
+  const best = new Map<string, SkillTag>()
+  for (const t of e.parts.flatMap((p) => p.skills))
+    if ((best.get(t.skill)?.weight ?? 0) < t.weight) best.set(t.skill, t)
+  return [...best.values()]
+}
+
 async function importExercises(file: string) {
-  const all: Exercise[] = readJson(file, exerciseDraftFileSchema).exercises
-  // Sub-tasks need their tables and RPCs first (docs/specs/2026-12-15-teilaufgaben.md, stage 2).
-  const multipart = all.filter(isMultipart)
-  if (multipart.length)
-    throw new Error(
-      `exercises with sub-tasks (type "multipart") cannot be imported yet: ${multipart.map((e) => e.key).join(', ')}`,
-    )
-  const exercises = all.filter((e): e is SingleExercise => !isMultipart(e))
+  const exercises: Exercise[] = readJson(file, exerciseDraftFileSchema).exercises
+  // Follow-up expressions of sub-tasks must reproduce the part answers (mathjs, not in the schema).
+  const followUps = followUpProblems(exercises)
+  if (followUps.length) throw new Error(`followUp check failed: ${followUps.join('; ')}`)
   const status = publish ? 'published' : 'review'
   console.log(`${file}: ${exercises.length} exercises → status "${status}"`)
   const unknownTags = unknownSkillTags(exercises, loadCatalogSlugs())
   if (unknownTags.length)
     throw new Error(`unknown skill tags (not in drafts/skills): ${unknownTags.join(', ')}`)
-  const tagged = exercises.filter((e) => e.skills?.length).length
+  const tagged = exercises.filter((e) => tagsOf(e).length).length
   console.log(`  skill tags: ${tagged}/${exercises.length} exercises tagged`)
   if (dryRun) {
-    for (const e of exercises)
-      console.log(
-        `  ${e.key}: ${e.skills ? e.skills.map((t) => `${t.skill}×${t.weight}`).join(', ') || '(none, deliberate)' : '(untagged)'}`,
+    const list = (tags: readonly SkillTag[]) =>
+      tags.map((t) => `${t.skill}×${t.weight}`).join(', ') || '(none, deliberate)'
+    for (const e of exercises) {
+      if (!isMultipart(e)) {
+        console.log(`  ${e.key}: ${e.skills ? list(e.skills) : '(untagged)'}`)
+        continue
+      }
+      console.log(`  ${e.key}: ${e.parts.length} parts`)
+      e.parts.forEach((p, i) =>
+        console.log(`    ${partLabel(i)}) ${p.type}, ${p.points} BE: ${list(p.skills)}`),
       )
+    }
   }
   if (!db) return
 
@@ -345,9 +360,9 @@ async function importExercises(file: string) {
   const skillId = new Map(
     check('skill ids', await db.from('skills').select('id, slug')).map((s) => [s.slug, s.id]),
   )
-  const notInDb = [
-    ...new Set(exercises.flatMap((e) => (e.skills ?? []).map((t) => t.skill))),
-  ].filter((s) => !skillId.has(s))
+  const notInDb = [...new Set(exercises.flatMap((e) => tagsOf(e).map((t) => t.skill)))].filter(
+    (s) => !skillId.has(s),
+  )
   if (notInDb.length)
     throw new Error(
       `skills not in the database (import with --skills first): ${notInDb.join(', ')}`,
@@ -375,12 +390,33 @@ async function importExercises(file: string) {
     )
     check(
       `solution ${e.key}`,
-      await db.from('exercise_solutions').upsert({
-        exercise_id: row!.id,
-        answer: e.answer as unknown as NonNullable<Json>,
-        solution: e.solution as unknown as NonNullable<Json>,
-        hints: (e.hints ?? []) as NonNullable<Json>,
-      }),
+      await db.from('exercise_solutions').upsert(
+        isMultipart(e)
+          ? {
+              exercise_id: row!.id,
+              // Sub-tasks: everything per part in `parts`; the exercise-level fields stay empty
+              // (get_hint finds no hints, check_answer rejects the type).
+              answer: {},
+              solution: {},
+              hints: [],
+              parts: e.parts.map((p) => ({
+                type: p.type,
+                answer: p.answer,
+                solution: p.solution,
+                hints: p.hints ?? [],
+                points: p.points,
+                ...(p.dependsOn && { dependsOn: p.dependsOn }),
+                ...(p.followUp !== undefined && { followUp: p.followUp }),
+              })) as unknown as NonNullable<Json>,
+            }
+          : {
+              exercise_id: row!.id,
+              answer: e.answer as unknown as NonNullable<Json>,
+              solution: e.solution as unknown as NonNullable<Json>,
+              hints: (e.hints ?? []) as NonNullable<Json>,
+              parts: null,
+            },
+      ),
     )
     check(
       'delete exercise placements',
@@ -399,22 +435,40 @@ async function importExercises(file: string) {
       ),
     )
     // Untagged drafts (skills absent) leave existing tags alone; `skills: []` clears them.
-    if (e.skills) {
+    // Sub-tasks: tags per part in exercise_part_skills, their union (max weight) in exercise_skills.
+    if (isMultipart(e) || e.skills) {
+      const tags = tagsOf(e)
       check(
         'delete exercise skills',
         await db.from('exercise_skills').delete().eq('exercise_id', row!.id),
       )
-      if (e.skills.length)
+      if (tags.length)
         check(
           `skills ${e.key}`,
           await db.from('exercise_skills').insert(
-            e.skills.map((t) => ({
+            tags.map((t) => ({
               exercise_id: row!.id,
               skill_id: skillId.get(t.skill)!,
               weight: t.weight,
             })),
           ),
         )
+    }
+    check(
+      'delete exercise part skills',
+      await db.from('exercise_part_skills').delete().eq('exercise_id', row!.id),
+    )
+    if (isMultipart(e)) {
+      const partTags = e.parts.flatMap((p, i) =>
+        p.skills.map((t) => ({
+          exercise_id: row!.id,
+          part_index: i,
+          skill_id: skillId.get(t.skill)!,
+          weight: t.weight,
+        })),
+      )
+      if (partTags.length)
+        check(`part skills ${e.key}`, await db.from('exercise_part_skills').insert(partTags))
     }
   }
   console.log(`${file}: imported`)

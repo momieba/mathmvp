@@ -47,8 +47,11 @@ export type Database = {
           exercise_id: string
           feedback: Json | null
           id: string
+          part_index: number | null
+          run_id: string | null
           subtopic_id: string
           user_id: string
+          weight: number
         }
         ComputedFields: never
         Insert: {
@@ -58,8 +61,11 @@ export type Database = {
           exercise_id: string
           feedback?: Json | null
           id?: string
+          part_index?: number | null
+          run_id?: string | null
           subtopic_id: string
           user_id: string
+          weight?: number
         }
         Update: {
           answer?: NonNullable<Json>
@@ -68,8 +74,11 @@ export type Database = {
           exercise_id?: string
           feedback?: Json | null
           id?: string
+          part_index?: number | null
+          run_id?: string | null
           subtopic_id?: string
           user_id?: string
+          weight?: number
         }
         Relationships: [
           {
@@ -182,6 +191,43 @@ export type Database = {
           },
         ]
       }
+      exercise_part_skills: {
+        Row: {
+          exercise_id: string
+          part_index: number
+          skill_id: string
+          weight: number
+        }
+        ComputedFields: never
+        Insert: {
+          exercise_id: string
+          part_index: number
+          skill_id: string
+          weight: number
+        }
+        Update: {
+          exercise_id?: string
+          part_index?: number
+          skill_id?: string
+          weight?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "exercise_part_skills_exercise_id_fkey"
+            columns: ["exercise_id"]
+            isOneToOne: false
+            referencedRelation: "exercises"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "exercise_part_skills_skill_id_fkey"
+            columns: ["skill_id"]
+            isOneToOne: false
+            referencedRelation: "skills"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       exercise_placements: {
         Row: {
           difficulty: Database["public"]["Enums"]["difficulty"]
@@ -254,6 +300,7 @@ export type Database = {
           answer: NonNullable<Json>
           exercise_id: string
           hints: NonNullable<Json>
+          parts: Json | null
           solution: NonNullable<Json>
           updated_at: string
         }
@@ -262,6 +309,7 @@ export type Database = {
           answer: NonNullable<Json>
           exercise_id: string
           hints?: NonNullable<Json>
+          parts?: Json | null
           solution: NonNullable<Json>
           updated_at?: string
         }
@@ -269,6 +317,7 @@ export type Database = {
           answer?: NonNullable<Json>
           exercise_id?: string
           hints?: NonNullable<Json>
+          parts?: Json | null
           solution?: NonNullable<Json>
           updated_at?: string
         }
@@ -362,6 +411,7 @@ export type Database = {
         Row: {
           exercise_id: string
           hint_index: number
+          part_index: number | null
           used_at: string
           user_id: string
         }
@@ -369,12 +419,14 @@ export type Database = {
         Insert: {
           exercise_id: string
           hint_index: number
+          part_index?: number | null
           used_at?: string
           user_id: string
         }
         Update: {
           exercise_id?: string
           hint_index?: number
+          part_index?: number | null
           used_at?: string
           user_id?: string
         }
@@ -439,6 +491,7 @@ export type Database = {
           exercise_id: string
           id: string
           outcome: number
+          part_index: number | null
           skill_id: string | null
           source: Database["public"]["Enums"]["skill_event_source"]
           subtopic_id: string | null
@@ -453,6 +506,7 @@ export type Database = {
           exercise_id: string
           id?: string
           outcome: number
+          part_index?: number | null
           skill_id?: string | null
           source: Database["public"]["Enums"]["skill_event_source"]
           subtopic_id?: string | null
@@ -466,6 +520,7 @@ export type Database = {
           exercise_id?: string
           id?: string
           outcome?: number
+          part_index?: number | null
           skill_id?: string | null
           source?: Database["public"]["Enums"]["skill_event_source"]
           subtopic_id?: string | null
@@ -852,7 +907,10 @@ export type Database = {
           correct: boolean | null
           created_at: string | null
           exercise_id: string | null
+          part_index: number | null
+          run_id: string | null
           subtopic_id: string | null
+          weight: number | null
         }
         ComputedFields: never
         Relationships: [
@@ -906,6 +964,10 @@ export type Database = {
         Args: { p_exercise_id: string; p_index: number }
         Returns: string
       }
+      get_part_hint: {
+        Args: { p_exercise_id: string; p_index: number; p_part: number }
+        Returns: string
+      }
       record_graded_skill_evidence: {
         Args: { p_attempt_id: string; p_error_skills: string[] }
         Returns: undefined
@@ -935,6 +997,15 @@ export type Database = {
       submit_exam_answer: {
         Args: { p_answer: Json; p_exercise_id: string; p_session_id: string }
         Returns: undefined
+      }
+      submit_part_answer: {
+        Args: {
+          p_answer: Json
+          p_exercise_id: string
+          p_part: number
+          p_run_id: string
+        }
+        Returns: Json
       }
     }
     Enums: {
