@@ -67,19 +67,19 @@
           "solution": {
             "steps": [
               {
-                "note": "Gefragt ist der Nettopreis nach einer Abnahme um ${{r}}\\,\\%$. Mit dem Wachstumsfaktor $q$ rechnest du das in einem Schritt aus (in €)."
+                "note": "Gefragt ist der Nettopreis nach einer Abnahme um ${{r}}\\,\\%$. Mit dem Wachstumsfaktor $q_1$ rechnest du das in einem Schritt aus (in €)."
               },
               {
-                "math": "q = 1 - {{r / 100}} = {{q}}",
+                "math": "q_1 = 1 - {{r / 100}} = {{q}}",
                 "note": "Bei einer Abnahme um ${{r}}\\,\\%$ fallen von den $100\\,\\% = 1$ des alten Werts ${{r}}\\,\\% = {{r / 100}}$ weg."
               },
               {
-                "math": "\\text{neuer Wert} = \\text{alter Wert} \\cdot q",
+                "math": "\\text{neuer Wert} = \\text{alter Wert} \\cdot q_1",
                 "note": "Mit dem Wachstumsfaktor kommst du in einem Schritt vom alten zum neuen Wert."
               },
               {
                 "math": "\\text{neuer Wert} = {{G}} \\cdot {{q}} = {{R}}",
-                "note": "Du setzt den alten Wert ${{G}}$ und $q = {{q}}$ ein."
+                "note": "Du setzt den alten Wert ${{G}}$ und $q_1 = {{q}}$ ein."
               }
             ],
             "result": "Der reduzierte Nettopreis beträgt {{R:2}} €."
@@ -88,7 +88,7 @@
           "points": 1
         },
         {
-          "prompt": "Berechne den Endpreis mit Mehrwertsteuer. Rechne mit deinem Ergebnis aus a) weiter.",
+          "prompt": "Berechne den Endpreis mit Mehrwertsteuer.",
           "answer": {
             "type": "numeric",
             "value": "E",
@@ -98,19 +98,19 @@
           "solution": {
             "steps": [
               {
-                "note": "Gefragt ist der Preis nach einer Erhöhung um $19\\,\\%$ Mehrwertsteuer auf den reduzierten Nettopreis aus a). Mit dem Wachstumsfaktor $q$ rechnest du das in einem Schritt aus (in €)."
+                "note": "Gefragt ist der Preis nach einer Erhöhung um $19\\,\\%$ Mehrwertsteuer auf den reduzierten Nettopreis aus a). Mit dem Wachstumsfaktor $q_2$ rechnest du das in einem Schritt aus (in €)."
               },
               {
-                "math": "q = 1 + 0{,}19 = 1{,}19",
+                "math": "q_2 = 1 + 0{,}19 = 1{,}19",
                 "note": "Bei einer Zunahme um $19\\,\\%$ kommen zu den $100\\,\\% = 1$ des alten Werts noch $19\\,\\% = 0{,}19$ dazu."
               },
               {
-                "math": "\\text{neuer Wert} = \\text{alter Wert} \\cdot q",
+                "math": "\\text{neuer Wert} = \\text{alter Wert} \\cdot q_2",
                 "note": "Mit dem Wachstumsfaktor kommst du in einem Schritt vom alten zum neuen Wert."
               },
               {
                 "math": "\\text{neuer Wert} = {{R}} \\cdot 1{,}19 = {{E:2}}",
-                "note": "Du setzt den reduzierten Nettopreis ${{R}}$ aus a) und $q = 1{,}19$ ein."
+                "note": "Du setzt den reduzierten Nettopreis ${{R}}$ aus a) und $q_2 = 1{,}19$ ein."
               }
             ],
             "result": "Der Endpreis beträgt {{E:2}} €."
@@ -118,10 +118,10 @@
           "hints": ["Welcher Wachstumsfaktor gehört zu einem Aufschlag von $19\\,\\%$?"],
           "points": 2,
           "dependsOn": [0],
-          "followUp": "a * 1.19"
+          "followUp": "round(a * 1.19, 2)"
         },
         {
-          "prompt": "Eine Kundin meint: „Wenn man zuerst die Mehrwertsteuer aufschlägt und danach den Rabatt abzieht, wird {{ding}} billiger.“ Hat sie recht? Begründe.",
+          "prompt": "Eine Kundin meint: „Wenn man zuerst die Mehrwertsteuer aufschlägt und danach den Rabatt abzieht, wird {{ding}} billiger als in b).“ Hat sie recht? Begründe.",
           "answer": {
             "type": "handwritten",
             "rubric": [
@@ -143,7 +143,8 @@
                 "note": "Dann den Rabatt abziehen."
               },
               {
-                "note": "Das ist derselbe Preis wie in b) – beim Multiplizieren darfst du die Faktoren vertauschen: ${{G}} \\cdot {{q}} \\cdot 1{,}19 = {{G}} \\cdot 1{,}19 \\cdot {{q}}$."
+                "math": "q = q_1 \\cdot q_2 = q_2 \\cdot q_1",
+                "note": "Das ist derselbe Preis wie in b): Beide Reihenfolgen haben denselben Gesamtfaktor, denn beim Multiplizieren darfst du die Faktoren vertauschen."
               }
             ],
             "result": "Die Kundin hat nicht recht: In beiden Reihenfolgen kostet {{ding}} {{E:2}} €."
