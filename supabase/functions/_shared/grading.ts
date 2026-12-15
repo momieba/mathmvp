@@ -524,18 +524,33 @@ export type Limits = { perMinute: number; perDay: number; globalPerDay: number }
 
 export const DEFAULT_LIMITS: Limits = { perMinute: 6, perDay: 80, globalPerDay: 3000 }
 
+type EnvGet = (name: string) => string | undefined
+
+/** Integer >= 0 from an env-like value; invalid or missing → fallback (`0` = no limit). */
+function readLimit(get: EnvGet, name: string, fallback: number): number {
+  const raw = get(name)
+  if (raw === undefined || raw.trim() === '') return fallback
+  const n = Number(raw)
+  return Number.isInteger(n) && n >= 0 ? n : fallback
+}
+
 /** Reads limits from env-like values; invalid values fall back to the defaults, `0` = no limit. */
-export function parseLimits(get: (name: string) => string | undefined): Limits {
-  const read = (name: string, fallback: number) => {
-    const raw = get(name)
-    if (raw === undefined || raw.trim() === '') return fallback
-    const n = Number(raw)
-    return Number.isInteger(n) && n >= 0 ? n : fallback
-  }
+export function parseLimits(get: EnvGet): Limits {
   return {
-    perMinute: read('GRADING_LIMIT_PER_MINUTE', DEFAULT_LIMITS.perMinute),
-    perDay: read('GRADING_LIMIT_PER_DAY', DEFAULT_LIMITS.perDay),
-    globalPerDay: read('GRADING_LIMIT_GLOBAL_PER_DAY', DEFAULT_LIMITS.globalPerDay),
+    perMinute: readLimit(get, 'GRADING_LIMIT_PER_MINUTE', DEFAULT_LIMITS.perMinute),
+    perDay: readLimit(get, 'GRADING_LIMIT_PER_DAY', DEFAULT_LIMITS.perDay),
+    globalPerDay: readLimit(get, 'GRADING_LIMIT_GLOBAL_PER_DAY', DEFAULT_LIMITS.globalPerDay),
+  }
+}
+
+/** Per-user limits of the AI help ("Wo hänge ich?"); the global daily cap is shared with grading. */
+export const DEFAULT_HINT_LIMITS: Limits = { perMinute: 6, perDay: 60, globalPerDay: 3000 }
+
+export function parseHintLimits(get: EnvGet): Limits {
+  return {
+    perMinute: readLimit(get, 'HINT_LIMIT_PER_MINUTE', DEFAULT_HINT_LIMITS.perMinute),
+    perDay: readLimit(get, 'HINT_LIMIT_PER_DAY', DEFAULT_HINT_LIMITS.perDay),
+    globalPerDay: readLimit(get, 'GRADING_LIMIT_GLOBAL_PER_DAY', DEFAULT_LIMITS.globalPerDay),
   }
 }
 

@@ -20,10 +20,10 @@ import {
   detectImageMime,
   errorSkills,
   evaluateFeedback,
-  exceededLimit,
   parseLimits,
   stripDataUrl,
 } from '../_shared/grading.ts'
+import { retryAfter, takeQuota, type QuotaClient } from '../_shared/edge.ts'
 import { ProviderError, gradeWithModel, type AnthropicSdk } from '../_shared/provider.ts'
 
 const DEFAULT_MODELS: Record<string, { keyEnv: string; modelEnv: string; model: string }> = {
@@ -48,7 +48,6 @@ const anthropicSdk: AnthropicSdk = {
 const MAX_IMAGE_BASE64 = 2_000_000 // base64 length limit
 const MAX_BODY_BYTES = 2_100_000
 const MINUTE = 60_000
-const DAY = 24 * 60 * MINUTE
 const EXAM_GRACE_MS = MINUTE // keep in sync with private.exam_grace()
 
 const cors = {
@@ -236,57 +235,24 @@ Deno.serve(async (req) => {
   }
 
   // --- rate limit (counts every request, also unreadable ones and failures) -----------------------
-  const now = Date.now()
-  await admin
-    .from('grading_requests')
-    .delete()
-    .eq('user_id', userId)
-    .lt('created_at', new Date(now - 2 * DAY).toISOString())
-  const { data: reqRow, error: reqError } = await admin
-    .from('grading_requests')
-    .insert({ user_id: userId })
-    .select('id')
-    .single()
-  if (reqError || !reqRow) {
-    console.error('grading_requests insert failed', reqError?.message)
-    return json(
-      { error: 'Die Korrektur ist gerade nicht verfügbar. Versuch es gleich noch einmal.' },
-      503,
-    )
-  }
-  const countSince = async (ms: number, ownOnly: boolean) => {
-    let q = admin
-      .from('grading_requests')
-      .select('id', { count: 'exact', head: true })
-      .gte('created_at', new Date(now - ms).toISOString())
-    if (ownOnly) q = q.eq('user_id', userId)
-    const { count, error } = await q
-    if (error) console.error('grading_requests count failed', error.message)
-    return error ? null : (count ?? 0)
-  }
-  const [minute, day, globalDay] = await Promise.all([
-    countSince(MINUTE, true),
-    countSince(DAY, true),
-    countSince(DAY, false),
-  ])
-  // The limit must never be silently off: if counting fails, refuse instead of grading.
-  if (minute === null || day === null || globalDay === null) {
-    await admin.from('grading_requests').delete().eq('id', reqRow.id)
-    return json(
-      { error: 'Die Korrektur ist gerade nicht verfügbar. Versuch es gleich noch einmal.' },
-      503,
-    )
-  }
-  const exceeded = exceededLimit(
-    { minute, day, globalDay },
+  const quota = await takeQuota(
+    admin as unknown as QuotaClient,
+    userId,
+    'grade',
     parseLimits((name) => Deno.env.get(name)),
   )
-  if (exceeded) {
-    await admin.from('grading_requests').delete().eq('id', reqRow.id) // rejected: does not count
-    return json({ error: limitMessages[exceeded] }, 429, {
-      'Retry-After': exceeded === 'minute' ? '60' : '3600',
+  if (!quota.ok) {
+    if (quota.reason === 'unavailable') {
+      return json(
+        { error: 'Die Korrektur ist gerade nicht verfügbar. Versuch es gleich noch einmal.' },
+        503,
+      )
+    }
+    return json({ error: limitMessages[quota.reason] }, 429, {
+      'Retry-After': retryAfter(quota.reason),
     })
   }
+  const reqRow = { id: quota.requestId }
   const setOutcome = (outcome: 'graded' | 'unreadable') =>
     admin.from('grading_requests').update({ outcome }).eq('id', reqRow.id)
 

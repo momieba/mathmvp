@@ -1,5 +1,6 @@
 import {
   ANTHROPIC_SAFETY_NOTE,
+  callModel,
   gradeWithModel,
   toAnthropicSchema,
   type AnthropicSdk,
@@ -66,6 +67,33 @@ function fakeSdk(result: () => Promise<unknown>) {
 }
 
 describe('gradeWithModel (anthropic)', () => {
+  it('callModel passes effort and uses the given schema and normalizer', async () => {
+    const { sdk, create } = fakeSdk(async () =>
+      message({ content: [{ type: 'text', text: '{"hint":"x"}' }] }),
+    )
+    const schema = { type: 'object', properties: { hint: { type: 'string' } }, required: ['hint'] }
+    const out = await callModel({
+      ...base,
+      anthropicSdk: sdk,
+      schema,
+      effort: 'low',
+      normalize: (raw) => (raw as { hint: string }).hint,
+    })
+    expect(out).toBe('x')
+    const [params] = create.mock.calls[0] as unknown as [Params]
+    expect(params.output_config.effort).toBe('low')
+    expect(params.output_config.format.schema.properties).toHaveProperty('hint')
+  })
+
+  it('callModel rejects answers the normalizer refuses', async () => {
+    const { sdk } = fakeSdk(async () =>
+      message({ content: [{ type: 'text', text: '{"hint":"x"}' }] }),
+    )
+    await expect(
+      callModel({ ...base, anthropicSdk: sdk, schema: {}, normalize: () => null }),
+    ).rejects.toMatchObject({ kind: 'invalid_response' })
+  })
+
   it('builds the request: model, image block, system note, structured output, fallbacks', async () => {
     const { sdk, create, createClient } = fakeSdk(async () => message())
     const result = await gradeWithModel({ ...base, anthropicSdk: sdk })

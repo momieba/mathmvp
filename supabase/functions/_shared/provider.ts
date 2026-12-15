@@ -6,7 +6,6 @@
 import {
   buildFeedbackSchema,
   normalizeModelFeedback,
-  type FeedbackSchema,
   type ImageMime,
   type ModelFeedback,
 } from './grading.ts'
@@ -16,7 +15,7 @@ export type ModelRequest = {
   user: string
   image: { mime: ImageMime; base64: string }
   /** JSON Schema (provider neutral) the answer must follow. */
-  schema: FeedbackSchema
+  schema: object
 }
 
 export type AdapterConfig = {
@@ -28,6 +27,8 @@ export type AdapterConfig = {
   anthropicSdk?: AnthropicSdk
   /** Refusal fallbacks of the Claude API (default true, see `anthropic`). */
   anthropicFallbacks?: boolean
+  /** Claude `output_config.effort` (default ANTHROPIC_EFFORT); ignored by other adapters. */
+  effort?: string
 }
 
 /** Returns the raw (parsed JSON) model answer. Throws ProviderError. */
@@ -181,7 +182,7 @@ export const anthropic: ProviderAdapter = async (req, cfg) => {
       },
     ],
     output_config: {
-      effort: ANTHROPIC_EFFORT,
+      effort: cfg.effort ?? ANTHROPIC_EFFORT,
       format: { type: 'json_schema', schema: toAnthropicSchema(req.schema) },
     },
   }
@@ -238,29 +239,33 @@ export const ADAPTERS: Record<string, ProviderAdapter> = {
   anthropic,
 }
 
-// --- gradeWithModel ---------------------------------------------------------------------------
+// --- callModel / gradeWithModel ----------------------------------------------------------------
 
-export type GradeWithModelInput = {
+export type CallModelInput<T> = {
   provider: string
   apiKey: string
   model: string
   system: string
   user: string
   image: { mime: ImageMime; base64: string }
+  /** JSON Schema (provider neutral) of the answer. */
+  schema: object
+  /** Validates/cleans the parsed answer; null = does not follow the schema. */
+  normalize: (raw: unknown) => T | null
   timeoutMs?: number
   retryDelayMs?: number
   fetchImpl?: typeof fetch
   anthropicSdk?: AnthropicSdk
   anthropicFallbacks?: boolean
-  /** Skill slugs the model may name for wrong steps (`steps[].skill`); default none. */
-  skills?: readonly string[]
+  /** Claude effort (default ANTHROPIC_EFFORT). */
+  effort?: string
 }
 
 /**
- * Asks the model for the structured feedback. One retry on 429/503 (provider overloaded),
- * overall timeout via AbortController. Throws ProviderError.
+ * Asks the model for a structured answer. One retry on 429/503 (provider overloaded), overall
+ * timeout via AbortController. Throws ProviderError.
  */
-export async function gradeWithModel(input: GradeWithModelInput): Promise<ModelFeedback> {
+export async function callModel<T>(input: CallModelInput<T>): Promise<T> {
   const adapter = ADAPTERS[input.provider]
   if (!adapter) throw new ProviderError('unavailable', `unknown provider ${input.provider}`)
 
@@ -270,7 +275,7 @@ export async function gradeWithModel(input: GradeWithModelInput): Promise<ModelF
     system: input.system,
     user: input.user,
     image: input.image,
-    schema: buildFeedbackSchema(input.skills ?? []),
+    schema: input.schema,
   }
   const cfg: AdapterConfig = {
     apiKey: input.apiKey,
@@ -279,6 +284,7 @@ export async function gradeWithModel(input: GradeWithModelInput): Promise<ModelF
     fetchImpl: input.fetchImpl ?? fetch,
     anthropicSdk: input.anthropicSdk,
     anthropicFallbacks: input.anthropicFallbacks,
+    effort: input.effort,
   }
 
   try {
@@ -292,9 +298,10 @@ export async function gradeWithModel(input: GradeWithModelInput): Promise<ModelF
       await new Promise((r) => setTimeout(r, input.retryDelayMs ?? 1500))
       raw = await adapter(request, cfg)
     }
-    const feedback = normalizeModelFeedback(raw, input.skills ?? [])
-    if (!feedback) throw new ProviderError('invalid_response', 'response does not match schema')
-    return feedback
+    const result = input.normalize(raw)
+    if (result === null)
+      throw new ProviderError('invalid_response', 'response does not match schema')
+    return result
   } catch (e) {
     if (e instanceof ProviderError) throw e
     if (controller.signal.aborted) throw new ProviderError('timeout', 'model timeout')
@@ -302,4 +309,19 @@ export async function gradeWithModel(input: GradeWithModelInput): Promise<ModelF
   } finally {
     clearTimeout(timer)
   }
+}
+
+export type GradeWithModelInput = Omit<CallModelInput<ModelFeedback>, 'schema' | 'normalize'> & {
+  /** Skill slugs the model may name for wrong steps (`steps[].skill`); default none. */
+  skills?: readonly string[]
+}
+
+/** Structured step-by-step feedback for the handwriting grading (see callModel). */
+export function gradeWithModel(input: GradeWithModelInput): Promise<ModelFeedback> {
+  const skills = input.skills ?? []
+  return callModel({
+    ...input,
+    schema: buildFeedbackSchema(skills),
+    normalize: (raw) => normalizeModelFeedback(raw, skills),
+  })
 }

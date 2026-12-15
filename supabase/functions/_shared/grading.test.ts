@@ -12,6 +12,7 @@ import {
   normalizeBox,
   normalizeModelFeedback,
   normalizeSkill,
+  parseHintLimits,
   parseLimits,
   parseStudentNumber,
   stripDataUrl,
@@ -305,6 +306,20 @@ describe('rate limits', () => {
     const limits = parseLimits((n) => env[n])
     expect(limits).toEqual({ perMinute: 10, perDay: 80, globalPerDay: 0 })
     expect(exceededLimit({ minute: 1, day: 1, globalDay: 99999 }, limits)).toBeNull()
+  })
+
+  it('reads the help limits (6/min, 60/day) and shares the global cap', () => {
+    expect(parseHintLimits(() => undefined)).toEqual({
+      perMinute: 6,
+      perDay: 60,
+      globalPerDay: 3000,
+    })
+    const env: Record<string, string> = {
+      HINT_LIMIT_PER_MINUTE: '2',
+      GRADING_LIMIT_PER_MINUTE: '9',
+      GRADING_LIMIT_GLOBAL_PER_DAY: '50',
+    }
+    expect(parseHintLimits((n) => env[n])).toEqual({ perMinute: 2, perDay: 60, globalPerDay: 50 })
   })
 
   it('rejects the 7th request in a minute (counts include the current one)', () => {
