@@ -406,11 +406,22 @@ export function useGradeHandwriting() {
   const qc = useQueryClient()
   return useMutation({
     gcTime: 0, // the request variables contain the image: do not keep them in the MutationCache
-    mutationFn: async (args: { exerciseId: string; image: string; kind: 'drawing' | 'photo' }) => {
+    mutationFn: async (args: {
+      exerciseId: string
+      image: string
+      kind: 'drawing' | 'photo'
+      /** Sub-task exercise: the part and the run of this go. */
+      part?: { index: number; runId: string }
+    }) => {
       const { data, error } = await supabase.functions.invoke<HandwritingResult>(
         'grade-handwriting',
         {
-          body: { exerciseId: args.exerciseId, image: args.image, kind: args.kind },
+          body: {
+            exerciseId: args.exerciseId,
+            image: args.image,
+            kind: args.kind,
+            ...(args.part && { partIndex: args.part.index, runId: args.part.runId }),
+          },
           timeout: GRADING_TIMEOUT_MS,
         },
       )

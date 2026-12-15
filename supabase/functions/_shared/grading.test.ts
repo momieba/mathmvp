@@ -331,6 +331,27 @@ describe('rate limits', () => {
 })
 
 describe('buildPrompt', () => {
+  it('grades only the marked part of a sub-task exercise and lists the given results', () => {
+    const p = buildPrompt({
+      type: 'numeric',
+      prompt: 'Ein Fahrrad kostet 480 €.',
+      answer: { value: 485.52 },
+      solution: {},
+      part: {
+        index: 1,
+        prompts: ['Preis nach Rabatt?', 'Preis mit MwSt?', 'Begründe.'],
+        given: [{ label: 'a', result: '408 €' }],
+      },
+    })
+    expect(p.system).toContain('AUSSCHLIESSLICH Teilaufgabe b)')
+    expect(p.user).toContain('b) Preis mit MwSt?   ← ZU BEWERTEN')
+    expect(p.user).not.toContain('a) Preis nach Rabatt?   ←')
+    expect(p.user).toContain('GEGEBEN (Ergebnisse früherer Teile):\na) 408 €')
+    const single = buildPrompt({ type: 'numeric', prompt: 'x', answer: {}, solution: {} })
+    expect(single.user).not.toContain('TEILAUFGABEN')
+    expect(single.system).not.toContain('Teilaufgaben')
+  })
+
   it('treats the image as student work and contains task data', () => {
     const p = buildPrompt({
       type: 'numeric',

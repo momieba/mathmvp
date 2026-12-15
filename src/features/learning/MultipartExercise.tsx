@@ -1,27 +1,34 @@
-import { Check, Eye, Lock, Pencil, X } from 'lucide-react'
+import { Camera, Check, Eye, Lightbulb, Lock, Pencil, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { DiagramView } from '@/components/math/DiagramView'
 import { RichText } from '@/components/math/RichText'
+import { GridPaper } from '@/components/paper/GridPaper'
 import { MarginNote } from '@/components/paper/MarginNote'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { partLabel } from '@/features/exercises/schema'
 import { buttonClass } from '@/lib/buttonClass'
-import { scrollToTop } from '@/lib/scroll'
+import { scrollToStart, scrollToTop } from '@/lib/scroll'
 import { cn } from '@/lib/utils'
 import {
+  useGradeHandwriting,
   useSubmitPart,
   type PartPresentation,
   type PracticeExercise,
   type SubmitResult,
 } from './api'
-import { ResultNote, Solution } from './Feedback'
+import { HANDWRITING_ENABLED } from './config'
+import { HandwritingNotes, ResultNote, Solution, type Graded } from './Feedback'
+import { HandwritingCanvas, sheetBarClass, type HandwritingCanvasHandle } from './HandwritingCanvas'
+import { PendingNote, UnreadableNote } from './HandwritingStatus'
+import { PhotoInput } from './PhotoInput'
 import { correctAnswerText } from './feedbackText'
 import { HelpSection } from './HelpSection'
 import { RecommendationNote } from './RecommendationNote'
 import type { Recommendation } from './recommendations'
-import { useHelp } from './useHelp'
+import { useHelp, type HelpSource } from './useHelp'
 
 const difficultyLabels = {
   leicht: 'leicht',
@@ -30,7 +37,11 @@ const difficultyLabels = {
   sehr_schwer: 'sehr schwer',
 } as const
 
-type PartResult = SubmitResult & { skipped: boolean }
+type PartResult = SubmitResult & {
+  skipped: boolean
+  /** Handwriting: the step-by-step correction of this part. */
+  graded?: Graded
+}
 type PartState = 'correct' | 'wrong' | 'skipped' | 'active' | 'locked'
 
 const stateConfig = {
@@ -122,8 +133,10 @@ export function MultipartExercise({
     return i === active ? 'active' : 'locked'
   }
 
+  // Phones: the sheet's tool bar is fixed to the bottom of the screen – keep room for it.
+  const writes = HANDWRITING_ENABLED && parts.some((p) => p.type !== 'multiple_choice')
   return (
-    <div className="flex flex-col gap-6">
+    <div className={cn('flex flex-col gap-6', writes && 'max-md:pb-32')}>
       <section aria-labelledby="task-heading">
         <h2
           id="task-heading"
@@ -192,7 +205,11 @@ export function MultipartExercise({
               {result && i === active && (
                 <div className="mt-3 flex flex-col gap-3">
                   <div role="status">
-                    <PartResultNote result={result} />
+                    {result.graded ? (
+                      <HandwritingNotes result={result.graded} showWork />
+                    ) : (
+                      <PartResultNote result={result} />
+                    )}
                   </div>
                   <Solution
                     result={result}
@@ -265,7 +282,7 @@ function PartResultNote({ result }: { result: PartResult }) {
   )
 }
 
-/** Answer input of the active part, its help and "Lösung zeigen". */
+/** Answer input of the active part (typed, multiple choice or handwriting), its help and "Lösung zeigen". */
 function PartForm({
   exerciseId,
   part,
@@ -280,13 +297,39 @@ function PartForm({
   onAnswered: (result: PartResult) => void
 }) {
   const submit = useSubmitPart()
+  const grade = useGradeHandwriting()
   const [value, setValue] = useState('')
   const [selected, setSelected] = useState<number[]>([])
-  const help = useHelp({ exerciseId, partIndex: index, source: null })
+  // Like single exercises: numbers and written answers by hand while the flag is on.
+  const handwriting = HANDWRITING_ENABLED && part.type !== 'multiple_choice'
+  const canvasRef = useRef<HandwritingCanvasHandle>(null)
+  const helpRef = useRef<HTMLElement>(null)
+  const [mode, setMode] = useState<'drawing' | 'photo'>('drawing')
+  const [hasInk, setHasInk] = useState(false)
+  const [inkVersion, setInkVersion] = useState(0)
+  const [photo, setPhoto] = useState<string | null>(null)
+  const [photoKey, setPhotoKey] = useState(0) // remounts PhotoInput to drop a rejected photo
+  const pending = submit.isPending || grade.isPending
+  const unreadable = grade.data?.status === 'unreadable' ? grade.data : undefined
   const label = labelText(index)
 
+  const helpSource: HelpSource = !handwriting
+    ? null
+    : mode === 'photo'
+      ? photo
+        ? { kind: 'photo', version: photo, getImage: () => photo }
+        : null
+      : hasInk
+        ? {
+            kind: 'drawing',
+            version: inkVersion,
+            getImage: () => canvasRef.current?.toImage() ?? null,
+          }
+        : null
+  const help = useHelp({ exerciseId, partIndex: index, source: helpSource })
+
   function send(answer: { value?: string; selected?: number[]; skipped?: boolean }) {
-    if (submit.isPending) return
+    if (pending) return
     submit.mutate(
       { exerciseId, partIndex: index, runId, answer },
       { onSuccess: (r) => onAnswered({ ...r, skipped: answer.skipped === true }) },
@@ -295,20 +338,160 @@ function PartForm({
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
+    if (pending) return
+    if (handwriting) {
+      const image = mode === 'photo' ? photo : canvasRef.current?.toImage()
+      if (!image) return
+      grade.mutate(
+        { exerciseId, image, kind: mode, part: { index, runId } },
+        {
+          onSuccess: (r) => {
+            if (r.status === 'graded') {
+              onAnswered({
+                correct: r.correct,
+                answer: r.answer,
+                solution: r.solution,
+                skipped: false,
+                graded: r,
+              })
+            } else if (mode === 'photo') {
+              // the same photo would only be rejected again (and burn the rate limit)
+              setPhoto(null)
+              setPhotoKey((k) => k + 1)
+            }
+          },
+        },
+      )
+      return
+    }
     if (part.type === 'numeric' && value.trim() !== '') send({ value })
     if (part.type === 'multiple_choice' && selected.length > 0) send({ selected })
   }
 
-  const canSubmit =
-    part.type === 'numeric'
+  const resetGrade = () => {
+    if (grade.data?.status === 'unreadable' || grade.error) grade.reset()
+  }
+
+  const canSubmit = handwriting
+    ? mode === 'photo'
+      ? photo !== null
+      : hasInk
+    : part.type === 'numeric'
       ? value.trim() !== ''
       : part.type === 'multiple_choice'
         ? selected.length > 0
         : false
 
+  const submitButton = (
+    <Button type="submit" className="px-6 max-md:px-2" disabled={!canSubmit || pending}>
+      {grade.isPending ? (
+        'Korrigiere …'
+      ) : handwriting ? (
+        <>
+          <span className="max-md:sr-only">Lösung</span> abgeben
+        </>
+      ) : (
+        'Prüfen'
+      )}
+    </Button>
+  )
+  // On the sheet's tool bar: help (scrolls to it) and submit, always within reach.
+  const barActions = (
+    <div className="flex shrink-0 items-center gap-1">
+      <Button
+        type="button"
+        variant="outline"
+        aria-label={`Hilfe zu ${label}: Wo hänge ich?`}
+        disabled={pending || help.busy !== null}
+        onClick={() => {
+          scrollToStart(helpRef.current)
+          void help.ask()
+        }}
+        className="min-h-11 gap-1.5 max-md:min-w-11 max-md:px-2"
+      >
+        <Lightbulb aria-hidden="true" />
+        <span className="max-md:sr-only">Hilfe</span>
+      </Button>
+      {submitButton}
+    </div>
+  )
+
   return (
     <form onSubmit={onSubmit} className="mt-3 flex flex-col gap-3">
-      {part.type === 'multiple_choice' ? (
+      {handwriting && <HelpSection ref={helpRef} help={help} disabled={pending} className="mt-0" />}
+
+      {handwriting ? (
+        <>
+          <GridPaper
+            as="section"
+            raised
+            aria-label={`Antwortbereich ${label}`}
+            contentClassName="p-0"
+          >
+            <Tabs
+              value={mode}
+              onValueChange={(v) => {
+                setMode(v === 'photo' ? 'photo' : 'drawing')
+                resetGrade()
+              }}
+              className="gap-0"
+            >
+              <div className="bg-background/60 border-b p-2">
+                <TabsList aria-label={`Wie gibst du ${label} ab?`} className="h-auto">
+                  <TabsTrigger value="drawing" className="min-h-11 px-4" disabled={pending}>
+                    <Pencil aria-hidden="true" />
+                    Zeichnen
+                  </TabsTrigger>
+                  <TabsTrigger value="photo" className="min-h-11 px-4" disabled={pending}>
+                    <Camera aria-hidden="true" />
+                    Foto
+                  </TabsTrigger>
+                </TabsList>
+              </div>
+              {/* Both panels stay mounted so the drawing survives switching to the photo and back. */}
+              <TabsContent value="drawing" keepMounted className="text-base">
+                <HandwritingCanvas
+                  ref={canvasRef}
+                  disabled={grade.isPending}
+                  action={mode === 'drawing' ? barActions : undefined}
+                  onChange={(ink) => {
+                    setHasInk(ink)
+                    setInkVersion((v) => v + 1)
+                    resetGrade()
+                  }}
+                />
+              </TabsContent>
+              <TabsContent value="photo" keepMounted className="text-base">
+                <PhotoInput
+                  key={photoKey}
+                  disabled={pending}
+                  onChange={(image) => {
+                    setPhoto(image)
+                    resetGrade()
+                  }}
+                />
+              </TabsContent>
+            </Tabs>
+            {mode === 'photo' && (
+              <div role="group" aria-label="Abgeben" className={cn(sheetBarClass, 'justify-end')}>
+                {barActions}
+              </div>
+            )}
+          </GridPaper>
+          {part.unit && (
+            <p className="text-fine text-muted-foreground">
+              Schreib dein Ergebnis zum Schluss mit der Einheit {part.unit} auf.
+            </p>
+          )}
+          <div role="status" className="empty:hidden">
+            {grade.isPending ? (
+              <PendingNote />
+            ) : unreadable ? (
+              <UnreadableNote reason={unreadable.reason} photo={mode === 'photo'} />
+            ) : null}
+          </div>
+        </>
+      ) : part.type === 'multiple_choice' ? (
         <fieldset className="grid gap-2 sm:grid-cols-2">
           <legend className="sr-only">Antwortmöglichkeiten zu {label}</legend>
           {(part.options ?? []).map((option, i) => {
@@ -352,30 +535,31 @@ function PartForm({
         </div>
       ) : (
         <p className="text-fine text-muted-foreground">
-          Diese Teilaufgabe kannst du hier noch nicht abgeben. Rechne sie auf Papier und vergleiche
-          dann mit der Musterlösung.
+          Diese Teilaufgabe kannst du hier nicht abgeben. Rechne sie auf Papier und vergleiche dann
+          mit der Musterlösung.
         </p>
       )}
 
-      <HelpSection help={help} disabled={submit.isPending} className="mt-0" />
+      {!handwriting && <HelpSection help={help} disabled={pending} className="mt-0" />}
 
       {submit.error && (
         <p role="alert" className="text-destructive">
           Das hat nicht geklappt: {submit.error.message} Versuch es noch einmal.
         </p>
       )}
+      {grade.error && (
+        <p role="alert" className="text-destructive">
+          {grade.error.message}
+        </p>
+      )}
 
       <div className="flex flex-wrap items-center gap-3">
-        {part.type !== 'handwritten' && (
-          <Button type="submit" className="px-6" disabled={!canSubmit || submit.isPending}>
-            Prüfen
-          </Button>
-        )}
+        {!handwriting && part.type !== 'handwritten' && submitButton}
         <Button
           type="button"
           variant="ghost"
           className="min-h-11"
-          disabled={submit.isPending}
+          disabled={pending}
           onClick={() => send({ skipped: true })}
         >
           Lösung zeigen

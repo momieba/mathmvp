@@ -6,7 +6,6 @@ import { PageShell } from '@/components/layout/PageShell'
 import { DiagramView } from '@/components/math/DiagramView'
 import { RichText } from '@/components/math/RichText'
 import { GridPaper } from '@/components/paper/GridPaper'
-import { MarginNote } from '@/components/paper/MarginNote'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useLesson } from '@/features/lessons/api'
@@ -24,13 +23,13 @@ import {
   useSubmitAnswer,
   useSubtopic,
   type PracticeExercise,
-  type UnreadableReason,
 } from './api'
 import { HANDWRITING_ENABLED } from './config'
 import { HandwritingNotes, ResultNote, Solution, type Result } from './Feedback'
 import { marksOf } from './feedbackText'
 import { HandwritingCanvas, sheetBarClass, type HandwritingCanvasHandle } from './HandwritingCanvas'
 import { HelpSection } from './HelpSection'
+import { PendingNote, UnreadableNote } from './HandwritingStatus'
 import { MultipartExercise } from './MultipartExercise'
 import { PhotoInput } from './PhotoInput'
 import { useHelp, type HelpSource } from './useHelp'
@@ -132,7 +131,11 @@ function PracticeView({ slug }: { slug: string }) {
   const deciding = !skipLesson && (lesson.isPending || progress.isPending)
 
   // Handwriting needs a big sheet (tablets): wide page, task text keeps its reading measure.
-  const width = current && HANDWRITING_ENABLED && isHandwritten(current) ? 'wide' : 'reading'
+  const writes =
+    !!current &&
+    (isHandwritten(current) ||
+      (current.presentation.parts ?? []).some((p) => p.type !== 'multiple_choice'))
+  const width = HANDWRITING_ENABLED && writes ? 'wide' : 'reading'
   const topic = subtopic.data?.topics
   return (
     <PageShell
@@ -607,47 +610,5 @@ function ExerciseCard({
         )}
       </div>
     </form>
-  )
-}
-
-/** Progress text while grading; says so when it takes longer than a few seconds. Mounted only while pending. */
-function PendingNote({ afterMs = 8000 }: { afterMs?: number }) {
-  const [slow, setSlow] = useState(false)
-  useEffect(() => {
-    const id = setTimeout(() => setSlow(true), afterMs)
-    return () => clearTimeout(id)
-  }, [afterMs])
-  return (
-    <p className="casual text-ui text-muted-foreground">
-      {slow ? 'Dauert noch einen Moment …' : 'Deine Lösung wird gelesen …'}
-    </p>
-  )
-}
-
-const unreadableTips: Record<UnreadableReason, string> = {
-  empty: 'Auf dem Blatt steht noch nichts, das ich lesen kann.',
-  illegible: 'Schreib deutlicher, mit etwas mehr Abstand zwischen den Zeilen.',
-  off_topic: 'Das sieht nicht nach einer Lösung zu dieser Aufgabe aus.',
-  photo_quality: 'Mach das Foto bei gutem Licht, gerade und scharf.',
-}
-
-const photoTips: Record<UnreadableReason, string> = {
-  empty: 'Auf dem Foto sehe ich noch keinen Rechenweg.',
-  illegible: 'Schreib deutlicher oder fotografier näher ran, sodass die Schrift das Bild füllt.',
-  off_topic: 'Das sieht nicht nach einer Lösung zu dieser Aufgabe aus.',
-  photo_quality:
-    'Mach das Foto bei gutem Licht, halte die Kamera gerade über das Blatt und warte, bis das Bild scharf ist.',
-}
-
-function UnreadableNote({ reason, photo }: { reason: UnreadableReason; photo: boolean }) {
-  return (
-    <MarginNote status="unreadable">
-      {photo
-        ? 'Nicht lesbar – mach ein neues Foto und gib nochmal ab.'
-        : 'Nicht lesbar – schreib etwas größer und gib nochmal ab.'}
-      <span className="text-fine text-muted-foreground block font-sans font-normal">
-        {(photo ? photoTips : unreadableTips)[reason]} Das zählt nicht als Versuch.
-      </span>
-    </MarginNote>
   )
 }

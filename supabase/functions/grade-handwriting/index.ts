@@ -21,7 +21,9 @@ import {
   errorSkills,
   evaluateFeedback,
   parseLimits,
+  partLabel,
   stripDataUrl,
+  type PartContext,
 } from '../_shared/grading.ts'
 import { retryAfter, takeQuota, type QuotaClient } from '../_shared/edge.ts'
 import { ProviderError, gradeWithModel, type AnthropicSdk } from '../_shared/provider.ts'
@@ -81,6 +83,8 @@ async function recordGradedAttempt(
     correct: boolean
     answer: Record<string, unknown>
     feedback: Record<string, unknown>
+    /** Part of a sub-task exercise: index, run of this go, share of its points. */
+    part?: { index: number; runId: string; weight: number }
   },
 ) {
   const { data, error } = await admin
@@ -92,6 +96,11 @@ async function recordGradedAttempt(
       correct: args.correct,
       answer: args.answer,
       feedback: args.feedback,
+      ...(args.part && {
+        part_index: args.part.index,
+        run_id: args.part.runId,
+        weight: args.part.weight,
+      }),
     })
     .select('id')
     .single()
@@ -110,18 +119,27 @@ type SkillRow = {
  * Skills a wrong step may be assigned to: the subtopic plus the exercise's tagged basis skills and
  * their parents (no student data). Failures only mean "no skill rule" – grading goes on.
  */
-async function loadSkillOptions(admin: Admin, exercise: { id: string; subtopic_id: string }) {
+async function loadSkillOptions(
+  admin: Admin,
+  exercise: { id: string; subtopic_id: string },
+  partIndex: number | null,
+) {
   const { data: subtopic } = await admin
     .from('subtopics')
     .select('slug, title, description')
     .eq('id', exercise.subtopic_id)
     .maybeSingle()
   if (!subtopic) return []
-  const { data: tagRows, error } = await admin
-    .from('exercise_skills')
-    .select('skill_id')
-    .eq('exercise_id', exercise.id)
-  if (error) console.error('exercise_skills load failed', error.message)
+  // Sub-task exercises: only the tags of the graded part.
+  const { data: tagRows, error } =
+    partIndex === null
+      ? await admin.from('exercise_skills').select('skill_id').eq('exercise_id', exercise.id)
+      : await admin
+          .from('exercise_part_skills')
+          .select('skill_id')
+          .eq('exercise_id', exercise.id)
+          .eq('part_index', partIndex)
+  if (error) console.error('exercise skill tags load failed', error.message)
   const ids: string[] = (tagRows ?? []).map((r: { skill_id: string }) => r.skill_id)
   let tags: { skill: SkillRow; parent: SkillRow | null }[] = []
   if (ids.length) {
@@ -178,7 +196,14 @@ Deno.serve(async (req) => {
   const userId = userData.user.id
 
   // --- input ------------------------------------------------------------------------------------
-  let body: { exerciseId?: unknown; image?: unknown; kind?: unknown; examSessionId?: unknown }
+  let body: {
+    exerciseId?: unknown
+    image?: unknown
+    kind?: unknown
+    examSessionId?: unknown
+    partIndex?: unknown
+    runId?: unknown
+  }
   try {
     body = await req.json()
   } catch {
@@ -191,6 +216,16 @@ Deno.serve(async (req) => {
   if (image === '') return json({ error: 'exerciseId and image are required' }, 400)
   const kind = body.kind === 'photo' ? 'photo' : 'drawing'
   const examSessionId = typeof body.examSessionId === 'string' ? body.examSessionId : null
+  // Sub-task exercises (practice only): the part to grade and the run of this go.
+  const partIndex =
+    Number.isInteger(body.partIndex) && (body.partIndex as number) >= 0
+      ? (body.partIndex as number)
+      : null
+  const runId =
+    typeof body.runId === 'string' && /^[0-9a-f-]{36}$/i.test(body.runId) ? body.runId : null
+  if ((partIndex === null) !== (runId === null) || (partIndex !== null && examSessionId)) {
+    return json({ error: 'invalid partIndex/runId' }, 400)
+  }
   if (image.length > MAX_IMAGE_BASE64) {
     return json(
       {
@@ -259,30 +294,89 @@ Deno.serve(async (req) => {
   // --- exercise + reference solution (service role: solutions are not readable by students) -----
   const { data: exercise } = await admin
     .from('exercises')
-    .select('id, subtopic_id, type, prompt, status')
+    .select('id, subtopic_id, type, prompt, status, presentation')
     .eq('id', body.exerciseId)
     .eq('status', 'published')
     .maybeSingle()
   if (!exercise) return json({ error: 'Diese Aufgabe gibt es nicht.' }, 404)
-  if (!(GRADABLE_TYPES as readonly string[]).includes(exercise.type)) {
-    return json({ error: 'Diese Aufgabe wird nicht handschriftlich korrigiert.' }, 400)
-  }
-  const { data: solution } = await admin
+  const { data: solutionRow } = await admin
     .from('exercise_solutions')
-    .select('answer, solution')
+    .select('answer, solution, parts')
     .eq('exercise_id', exercise.id)
     .single()
-  if (!solution) return json({ error: 'Zu dieser Aufgabe fehlt die Musterlösung.' }, 500)
+  if (!solutionRow) return json({ error: 'Zu dieser Aufgabe fehlt die Musterlösung.' }, 500)
+
+  // What is graded: the exercise itself or one part of a sub-task exercise.
+  type StoredPart = {
+    type?: string
+    answer?: unknown
+    solution?: { result?: unknown }
+    points?: number
+    dependsOn?: number[]
+  }
+  let gradedType: string = exercise.type
+  let solution: { answer: unknown; solution: unknown } = solutionRow
+  let part: { index: number; runId: string; weight: number } | undefined
+  let partContext: PartContext | undefined
+  if (exercise.type === 'multipart') {
+    const parts = (Array.isArray(solutionRow.parts) ? solutionRow.parts : []) as StoredPart[]
+    if (partIndex === null || runId === null || partIndex >= parts.length) {
+      return json({ error: 'invalid partIndex' }, 400)
+    }
+    const current = parts[partIndex]!
+    gradedType = String(current.type)
+    solution = { answer: current.answer, solution: current.solution }
+    const totalPoints = parts.reduce((sum, p) => sum + (p.points ?? 1), 0)
+    part = {
+      index: partIndex,
+      runId,
+      weight: Math.round(((current.points ?? 1) / totalPoints) * 1000) / 1000,
+    }
+    const shown = (exercise.presentation as { parts?: { prompt?: string }[] } | null)?.parts ?? []
+    partContext = {
+      index: partIndex,
+      prompts: parts.map((_, i) => shown[i]?.prompt ?? ''),
+      given: (current.dependsOn ?? []).map((d) => ({
+        label: partLabel(d),
+        result: String(parts[d]?.solution?.result ?? ''),
+      })),
+    }
+    // The run must be this student's go at this exercise, and the part still open.
+    const { data: runRows, error: runError } = await admin
+      .from('attempts')
+      .select('user_id, exercise_id, part_index')
+      .eq('run_id', runId)
+    if (runError) {
+      console.error('run check failed', runError.message)
+      return json(
+        { error: 'Die Korrektur ist gerade nicht verfügbar. Versuch es gleich noch einmal.' },
+        503,
+      )
+    }
+    const rows = (runRows ?? []) as { user_id: string; exercise_id: string; part_index: number }[]
+    if (rows.some((r) => r.user_id !== userId || r.exercise_id !== exercise.id)) {
+      return json({ error: 'Diese Bearbeitung gehört zu einer anderen Aufgabe.' }, 409)
+    }
+    if (rows.some((r) => r.part_index === partIndex)) {
+      return json({ error: 'Diese Teilaufgabe hast du schon abgegeben.' }, 409)
+    }
+  } else if (partIndex !== null) {
+    return json({ error: 'invalid partIndex' }, 400)
+  }
+  if (!(GRADABLE_TYPES as readonly string[]).includes(gradedType)) {
+    return json({ error: 'Diese Aufgabe wird nicht handschriftlich korrigiert.' }, 400)
+  }
 
   // --- ask the model ----------------------------------------------------------------------------
-  const skillOptions = await loadSkillOptions(admin, exercise)
+  const skillOptions = await loadSkillOptions(admin, exercise, partIndex)
   const prompt = buildPrompt({
-    type: exercise.type,
+    type: gradedType,
     prompt: exercise.prompt,
     answer: solution.answer,
     solution: solution.solution,
     kind,
     skills: skillOptions,
+    part: partContext,
   })
   let feedback
   try {
@@ -327,7 +421,7 @@ Deno.serve(async (req) => {
     )
   }
 
-  const outcome = evaluateFeedback(feedback, { type: exercise.type, answer: solution.answer })
+  const outcome = evaluateFeedback(feedback, { type: gradedType, answer: solution.answer })
 
   // Unreadable: no attempt, no penalty; the hints already revealed stay as they are.
   if (outcome.status === 'unreadable') {
@@ -382,7 +476,11 @@ Deno.serve(async (req) => {
       presentation: outcome.presentation,
       model,
     },
+    part,
   })
+  if (insertError?.code === '23505') {
+    return json({ error: 'Diese Teilaufgabe hast du schon abgegeben.' }, 409)
+  }
   if (insertError || !attemptId) {
     console.error('attempt insert failed', insertError?.message)
     return json(

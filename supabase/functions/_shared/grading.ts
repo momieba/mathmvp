@@ -195,7 +195,21 @@ export type PromptInput = {
   kind?: 'drawing' | 'photo'
   /** Skills a wrong step can be assigned to (see `buildSkillOptions`). Empty: no skill rule. */
   skills?: readonly SkillOption[]
+  /**
+   * Sub-task exercise: `prompt` is the stem, only part `index` is graded (`answer`/`solution` are
+   * that part's); `given` = results of earlier parts it builds on (the student saw them).
+   */
+  part?: PartContext
 }
+
+export type PartContext = {
+  index: number
+  prompts: readonly string[]
+  given: readonly { label: string; result: string }[]
+}
+
+/** a, b, c, … – same labels as the app (src/features/exercises/schema.ts `partLabel`). */
+export const partLabel = (i: number) => String.fromCharCode(97 + i)
 
 /** A skill the grading model may name for a wrong step. */
 export type SkillOption = { slug: string; title: string; description: string }
@@ -248,6 +262,11 @@ export function buildPrompt(input: PromptInput): { system: string; user: string 
         ]
       : []),
     '- Beurteile zusätzlich die Darstellung getrennt von der Mathematik (presentation): Ist die Reihenfolge der Schritte nachvollziehbar, stehen die Gleichungen untereinander, oder steht alles kreuz und quer? Setze presentation.tidy auf false, wenn (a) viel durchgestrichen, übermalt oder gekritzelt ist, ODER (a2) eine Zahl, Variable oder ein Rechenzeichen überschrieben bzw. übermalt wurde, statt es durchzustreichen und daneben neu zu schreiben (z. B. eine 6 über das x gekritzelt) – das gilt auch, wenn es nur einmal vorkommt, ODER (b) formal falsche Gleichungen bzw. Nebenrechnungen dastehen (falsche Gleichheitsketten, falscher Funktionsname, verkürzte Rechnungen), ODER (c) der rote Faden nicht erkennbar ist, ODER (d) eine mathematisch unkorrekte Schreibweise verwendet wird – vor allem eine negative Zahl direkt nach einem Rechen- oder Umformungszeichen ohne Klammer (z. B. "$| :-4$" statt "$| :(-4)$", "$3 \\cdot -2$" statt "$3 \\cdot (-2)$", "$5 - -3$" statt "$5 - (-3)$"). Gib dann in presentation.comment einen kurzen, freundlichen, konkreten Tipp in Du-Form, der die Stelle nennt (z. B. "Schreib Nebenrechnungen so, dass sie stimmen: $2 - 9 = -7$ statt $-9 = -7$." oder "Nimm $g(3)$ statt $f(3)$, wenn du Punkt und Gerade g meinst." oder "Schreib die Schritte untereinander, damit man deinen Weg verfolgen kann."). Ein einzelner sauber durchgestrichener Fehler (ein Strich, daneben neu geschrieben) ist normal: tidy = true – Überschreiben oder Übermalen dagegen nicht (siehe a2). Die Darstellung beeinflusst NICHT, ob Schritte oder das Ergebnis richtig oder falsch sind. Ist das Bild nicht lesbar (readable = false), bewertest du die Darstellung nicht.',
+    ...(input.part
+      ? [
+          `- Die Aufgabe hat Teilaufgaben. Bewerte AUSSCHLIESSLICH Teilaufgabe ${partLabel(input.part.index)}) (in TEILAUFGABEN markiert); erwartete Antwort und Musterlösung gehören nur zu diesem Teil. Die anderen Teilaufgaben sind nur Kontext. Rechnungen zu anderen Teilen auf dem Bild ignorierst du. Ergebnisse unter GEGEBEN darf die Lösung einfach verwenden, ohne sie neu herzuleiten. Rechnet die Lösung mit einem anderen Wert als dem gegebenen weiter, ist der Schritt, in dem dieser Wert benutzt wird, "incorrect".`,
+        ]
+      : []),
     ...(input.skills?.length
       ? [
           '- Ordne jeden falschen Schritt der Fertigkeit zu, an der er gescheitert ist (skill): Wähle aus der Liste FERTIGKEITEN den Slug der Fertigkeit, deren Beherrschung gefehlt hat (z. B. ein Vorzeichenfehler beim Einsetzen → die Fertigkeit zu Vorzeichen, nicht das Aufgabenthema). Liegt der Fehler im Kern des Aufgabenthemas selbst, nimm das Thema. Passt keine Fertigkeit oder ist der Schritt nicht falsch: "none". Diese Zuordnung beeinflusst nicht, ob ein Schritt richtig oder falsch ist.',
@@ -257,9 +276,22 @@ export function buildPrompt(input: PromptInput): { system: string; user: string 
   ].join('\n')
 
   const expectedResult = (input.solution as { result?: unknown } | null)?.result
+  const part = input.part
   const user = [
     `AUFGABENTYP: ${input.type}`,
     `AUFGABE:\n${input.prompt}`,
+    ...(part
+      ? [
+          `TEILAUFGABEN:\n${part.prompts
+            .map((p, i) => `${partLabel(i)}) ${p}${i === part.index ? '   ← ZU BEWERTEN' : ''}`)
+            .join('\n')}`,
+          ...(part.given.length
+            ? [
+                `GEGEBEN (Ergebnisse früherer Teile):\n${part.given.map((g) => `${g.label}) ${g.result}`).join('\n')}`,
+              ]
+            : []),
+        ]
+      : []),
     `ERWARTETE ANTWORT (intern, JSON):\n${JSON.stringify(input.answer)}`,
     `MUSTERLÖSUNG (intern, JSON):\n${JSON.stringify(input.solution)}`,
     ...(input.type === 'handwritten' && typeof expectedResult === 'string'
