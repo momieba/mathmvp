@@ -10,11 +10,15 @@
   ],
   "skills": [
     {
-      "skill": "prozentuale-veraenderung",
-      "weight": 1
+      "skill": "dezimalzahlen-rechnen",
+      "weight": 0.5
+    },
+    {
+      "skill": "prozent-grundaufgaben",
+      "weight": 0.25
     }
   ],
-  "checks": ["abs(E - R * 1.19) < 1e-6", "abs(R - G * q) < 1e-9"],
+  "checks": ["abs(G * 1.19 * q - E) < 0.005", "abs(R - (G - G * r / 100)) < 1e-9"],
   "levels": [
     {
       "id": "rabatt-mwst-begruendung",
@@ -31,15 +35,16 @@
       "derived": {
         "q": "1 - r / 100",
         "R": "G * q",
-        "E": "round(R * 1.19, 2)"
+        "E": "round(R * 1.19, 2)",
+        "U": "G * 1.19"
       },
       "constraints": ["abs(R - round(R)) < 1e-9"],
       "contexts": [
         {
           "id": "fahrrad",
-          "prompt": "Ein Fahrradhändler kalkuliert für ein E-Bike einen Nettopreis von {{G}} € (ohne Mehrwertsteuer). Im Sommerschlussverkauf gibt er darauf {{r}} % Rabatt. Auf den reduzierten Nettopreis kommen anschließend 19 % Mehrwertsteuer.",
+          "prompt": "Ein Fahrradhändler kalkuliert für ein Fahrrad einen Nettopreis von {{G}} € (ohne Mehrwertsteuer). Im Sommerschlussverkauf gibt er darauf {{r}} % Rabatt. Auf den reduzierten Nettopreis kommen anschließend 19 % Mehrwertsteuer.",
           "vars": {
-            "ding": "das E-Bike"
+            "ding": "das Fahrrad"
           }
         },
         {
@@ -62,20 +67,28 @@
           "solution": {
             "steps": [
               {
-                "note": "Nach ${{r}}\\,\\%$ Rabatt bleiben ${{100 - r}}\\,\\%$ des Preises übrig – das ist der Faktor ${{q}}$."
+                "note": "Gefragt ist der Nettopreis nach einer Abnahme um ${{r}}\\,\\%$. Mit dem Wachstumsfaktor $q$ rechnest du das in einem Schritt aus (in €)."
               },
               {
-                "math": "{{G}} \\cdot {{q}} = {{R}}",
-                "note": "Du multiplizierst den Nettopreis mit dem Faktor."
+                "math": "q = 1 - {{r / 100}} = {{q}}",
+                "note": "Bei einer Abnahme um ${{r}}\\,\\%$ fallen von den $100\\,\\% = 1$ des alten Werts ${{r}}\\,\\% = {{r / 100}}$ weg."
+              },
+              {
+                "math": "\\text{neuer Wert} = \\text{alter Wert} \\cdot q",
+                "note": "Mit dem Wachstumsfaktor kommst du in einem Schritt vom alten zum neuen Wert."
+              },
+              {
+                "math": "\\text{neuer Wert} = {{G}} \\cdot {{q}} = {{R}}",
+                "note": "Du setzt den alten Wert ${{G}}$ und $q = {{q}}$ ein."
               }
             ],
-            "result": "Der reduzierte Nettopreis beträgt {{R}} €."
+            "result": "Der reduzierte Nettopreis beträgt {{R:2}} €."
           },
           "hints": ["Wie viel Prozent des Preises bleiben nach dem Rabatt übrig?"],
-          "points": 2
+          "points": 1
         },
         {
-          "prompt": "Berechne den Endpreis mit Mehrwertsteuer.",
+          "prompt": "Berechne den Endpreis mit Mehrwertsteuer. Rechne mit deinem Ergebnis aus a) weiter.",
           "answer": {
             "type": "numeric",
             "value": "E",
@@ -85,59 +98,71 @@
           "solution": {
             "steps": [
               {
-                "note": "19 % Mehrwertsteuer kommen dazu: Aus $100\\,\\%$ werden $119\\,\\%$, also der Faktor $1{,}19$."
+                "note": "Gefragt ist der Preis nach einer Erhöhung um $19\\,\\%$ Mehrwertsteuer auf den reduzierten Nettopreis aus a). Mit dem Wachstumsfaktor $q$ rechnest du das in einem Schritt aus (in €)."
               },
               {
-                "math": "{{R}} \\cdot 1{,}19 = {{E:2}}",
-                "note": "Du rechnest mit dem reduzierten Nettopreis aus a) weiter."
+                "math": "q = 1 + 0{,}19 = 1{,}19",
+                "note": "Bei einer Zunahme um $19\\,\\%$ kommen zu den $100\\,\\% = 1$ des alten Werts noch $19\\,\\% = 0{,}19$ dazu."
+              },
+              {
+                "math": "\\text{neuer Wert} = \\text{alter Wert} \\cdot q",
+                "note": "Mit dem Wachstumsfaktor kommst du in einem Schritt vom alten zum neuen Wert."
+              },
+              {
+                "math": "\\text{neuer Wert} = {{R}} \\cdot 1{,}19 = {{E:2}}",
+                "note": "Du setzt den reduzierten Nettopreis ${{R}}$ aus a) und $q = 1{,}19$ ein."
               }
             ],
             "result": "Der Endpreis beträgt {{E:2}} €."
           },
-          "hints": [
-            "Rechne mit deinem Ergebnis aus a) weiter. Welcher Faktor gehört zu einem Aufschlag von 19 %?"
-          ],
-          "skills": [
-            {
-              "skill": "prozentuale-veraenderung",
-              "weight": 1
-            },
-            {
-              "skill": "dezimalzahlen-rechnen",
-              "weight": 0.5
-            }
-          ],
+          "hints": ["Welcher Wachstumsfaktor gehört zu einem Aufschlag von $19\\,\\%$?"],
           "points": 2,
           "dependsOn": [0],
-          "followUp": "round(a * 1.19, 2)"
+          "followUp": "a * 1.19"
         },
         {
           "prompt": "Eine Kundin meint: „Wenn man zuerst die Mehrwertsteuer aufschlägt und danach den Rabatt abzieht, wird {{ding}} billiger.“ Hat sie recht? Begründe.",
           "answer": {
             "type": "handwritten",
             "rubric": [
-              "Beide Reihenfolgen als Produkt mit Faktoren aufgeschrieben, z. B. ${{G}} \\cdot {{q}} \\cdot 1{,}19$ und ${{G}} \\cdot 1{,}19 \\cdot {{q}}$",
-              "Begründung: Beim Multiplizieren ist die Reihenfolge egal (Kommutativgesetz)",
-              "Ergebnis: Sie hat nicht recht, der Endpreis ist in beiden Fällen {{E:2}} €"
+              "Endpreis bei umgekehrter Reihenfolge (erst Mehrwertsteuer, dann Rabatt) bestimmt oder allgemein begründet, dass er gleich ist – z. B. ${{G}} \\cdot 1{,}19 \\cdot {{q}} = {{E:2}}$ € oder durch Vertauschen der Faktoren",
+              "Entscheidung: Sie hat nicht recht, in beiden Reihenfolgen ergibt sich derselbe Endpreis"
             ]
           },
           "solution": {
             "steps": [
               {
-                "note": "Beide Veränderungen sind Multiplikationen mit einem Faktor."
+                "note": "Gefragt ist, ob sich der Endpreis ändert, wenn du die Reihenfolge von Mehrwertsteuer und Rabatt tauschst. Du rechnest die andere Reihenfolge aus und vergleichst mit b)."
               },
               {
-                "math": "{{G}} \\cdot {{q}} \\cdot 1{,}19 = {{G}} \\cdot 1{,}19 \\cdot {{q}}",
-                "note": "Beim Multiplizieren darfst du die Faktoren vertauschen."
+                "math": "{{G}} \\cdot 1{,}19 = {{U:2}}",
+                "note": "Erst die Mehrwertsteuer aufschlagen."
+              },
+              {
+                "math": "{{U:2}} \\cdot {{q}} = {{E:2}}",
+                "note": "Dann den Rabatt abziehen."
+              },
+              {
+                "note": "Das ist derselbe Preis wie in b) – beim Multiplizieren darfst du die Faktoren vertauschen: ${{G}} \\cdot {{q}} \\cdot 1{,}19 = {{G}} \\cdot 1{,}19 \\cdot {{q}}$."
               }
             ],
             "result": "Die Kundin hat nicht recht: In beiden Reihenfolgen kostet {{ding}} {{E:2}} €."
           },
-          "points": 2,
-          "dependsOn": [0, 1]
+          "points": 3,
+          "dependsOn": [1],
+          "skills": [
+            {
+              "skill": "rechenreihenfolge",
+              "weight": 0.5
+            },
+            {
+              "skill": "dezimalzahlen-rechnen",
+              "weight": 0.25
+            }
+          ]
         }
       ],
-      "inspiration": "Beispielvorlage für Teilaufgaben (Spec 2026-12-15-teilaufgaben.md)."
+      "inspiration": "Beispielvorlage für Teilaufgaben (Spec 2026-12-15-teilaufgaben.md); prozentuale-veraenderung bewusst nicht getaggt (Heimat-Subthema)."
     }
   ]
 }

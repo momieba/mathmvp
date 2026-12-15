@@ -39,18 +39,17 @@ describe('generateExercises – sub-tasks (multipart)', () => {
   })
 
   it('takes part skills over level/template skills', () => {
-    const [a, b] = exercises[0]!.parts
+    const [a, , c] = exercises[0]!.parts
     expect(a!.skills).toEqual(example.skills)
-    expect(b!.skills.map((t) => t.skill)).toEqual([
-      'prozentuale-veraenderung',
-      'dezimalzahlen-rechnen',
-    ])
+    expect(c!.skills.map((t) => t.skill)).toEqual(['rechenreihenfolge', 'dezimalzahlen-rechnen'])
   })
 
   it('copies points, dependsOn and followUp and renders context vars in parts', () => {
-    const [, b, c] = exercises[0]!.parts
-    expect(b).toMatchObject({ points: 2, dependsOn: [0], followUp: 'round(a * 1.19, 2)' })
-    expect(c!.prompt).toMatch(/das E-Bike|der Laptop/)
+    const [a, b, c] = exercises[0]!.parts
+    expect(a).toMatchObject({ points: 1 })
+    expect(b).toMatchObject({ points: 2, dependsOn: [0], followUp: 'a * 1.19' })
+    expect(c).toMatchObject({ points: 3, dependsOn: [1] })
+    expect(c!.prompt).toMatch(/das Fahrrad|der Laptop/)
     expect(c!.prompt).not.toContain('{{')
   })
 
